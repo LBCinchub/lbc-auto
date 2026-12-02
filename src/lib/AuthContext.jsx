@@ -2,8 +2,22 @@ import React, { createContext, useState, useContext, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
 import { appParams } from '@/lib/app-params';
 import { createAxiosClient } from '@base44/sdk/dist/utils/axios-client';
+import { LOGIN_REDIRECT_KEY, isTransient, recentlyRedirected } from '@/lib/authSession';
 
 const AuthContext = createContext();
+
+// A login redirect that comes straight back unauthenticated must not bounce again (redirect loop).
+let loginRedirectStarted = false;
+
+export const startLogin = () => {
+  if (loginRedirectStarted) return;
+  loginRedirectStarted = true;
+  sessionStorage.setItem(LOGIN_REDIRECT_KEY, String(Date.now()));
+  // from_url = current page, so the user returns to the route they asked for.
+  base44.auth.redirectToLogin(window.location.href);
+};
+
+export const recentlyRedirectedToLogin = () => recentlyRedirected(sessionStorage);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -49,7 +63,13 @@ export const AuthProvider = ({ children }) => {
         console.error('App state check failed:', appError);
         
         // Handle app-level errors
-        if (appError.status === 403 && appError.data?.extra_data?.reason) {
+        if (isTransient(appError)) {
+          setAuthError({ type: 'network', message: 'Could not reach the server' });
+        } else if (appError.status === 401) {
+          setAuthError(appParams.token
+            ? { type: 'session_expired', message: 'Session expired' }
+            : { type: 'auth_required', message: 'Authentication required' });
+        } else if (appError.status === 403 && appError.data?.extra_data?.reason) {
           const reason = appError.data.extra_data.reason;
           if (reason === 'auth_required') {
             setAuthError({
@@ -95,13 +115,19 @@ export const AuthProvider = ({ children }) => {
       setUser(currentUser);
       setIsAuthenticated(true);
       setIsLoadingAuth(false);
+      sessionStorage.removeItem(LOGIN_REDIRECT_KEY);
     } catch (error) {
       console.error('User auth check failed:', error);
       setIsLoadingAuth(false);
       setIsAuthenticated(false);
       
-      // If user auth fails, it might be an expired token
-      if (error.status === 401 || error.status === 403) {
+      if (isTransient(error)) {
+        // Network blip or server hiccup: keep the stored session and offer Retry, never a login prompt.
+        setAuthError({ type: 'network', message: 'Could not reach the server' });
+      } else if (error.status === 401) {
+        // The stored session was rejected: a real expiry (the SDK has already cleared the token).
+        setAuthError({ type: 'session_expired', message: 'Session expired' });
+      } else if (error.status === 403) {
         setAuthError({
           type: 'auth_required',
           message: 'Authentication required'
@@ -123,10 +149,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const navigateToLogin = () => {
-    // Use the SDK's redirectToLogin method
-    base44.auth.redirectToLogin(window.location.href);
-  };
+  const navigateToLogin = () => startLogin();
 
   return (
     <AuthContext.Provider value={{ 

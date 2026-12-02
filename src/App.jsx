@@ -43,6 +43,8 @@ import PrivacyPolicy from './pages/PrivacyPolicy';
 import TermsOfService from './pages/TermsOfService';
 import PayInvoice from './pages/PayInvoice';
 import LbcAutoLogo from '@/components/brand/LbcAutoLogo';
+import SessionNotice from '@/components/auth/SessionNotice';
+import AuthRedirect from '@/components/auth/AuthRedirect';
 
 const { Pages, Layout, mainPage } = pagesConfig;
 const mainPageKey = mainPage ?? Object.keys(Pages)[0];
@@ -204,7 +206,7 @@ const LayoutWrapper = ({ children, currentPageName }) => Layout ?
   : <>{children}</>;
 
 const AuthenticatedApp = () => {
-  const { user, isLoadingAuth, isLoadingPublicSettings, authError, navigateToLogin } = useAuth();
+  const { user, isLoadingAuth, isLoadingPublicSettings, authError } = useAuth();
   const location = useLocation();
 
   useEffect(() => {
@@ -258,17 +260,14 @@ const AuthenticatedApp = () => {
   if (authError) {
     if (authError.type === 'user_not_registered') {
       return <UserNotRegisteredError />;
-    } else if (authError.type === 'auth_required') {
-      // Redirect to login automatically
-      navigateToLogin();
-      return null;
+    } else if (authError.type === 'session_expired' || authError.type === 'network') {
+      return <SessionNotice type={authError.type} />;
     }
   }
 
   // Never mount protected pages or their data requests without a confirmed session.
   if (!user) {
-    navigateToLogin();
-    return null;
+    return <AuthRedirect />;
   }
 
   // Check trial and subscription status

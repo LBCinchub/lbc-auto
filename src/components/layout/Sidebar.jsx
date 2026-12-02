@@ -267,7 +267,7 @@ export default function Sidebar({ currentPage }) {
           </button>
 
           <button
-            onClick={() => { base44.auth.logout(); setMobileOpen(false); }}
+            onClick={() => { base44.auth.logout(`${window.location.origin}/`); setMobileOpen(false); }}
             className={cn("w-full flex items-center gap-2.5 px-2 py-2 rounded-lg text-sm font-medium transition-all border border-transparent", isLight ? "text-gray-500 hover:bg-red-50 hover:text-red-600" : "text-gray-400 hover:bg-red-500/10 hover:text-red-400")}
           >
             <div className={cn("flex-shrink-0 w-7 h-7 rounded-md flex items-center justify-center", isLight ? "bg-gray-100" : "bg-gray-800")}>
