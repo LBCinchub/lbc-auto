@@ -10,6 +10,8 @@ import { coverageReply } from './coverage.ts';
 import { routeLabor, laborTurn, laborRateReply } from './laborTurn.ts';
 import { routeParts, partsTurn } from './partsTurn.ts';
 import { replyText } from './deadline.ts';
+import { routeMarket } from './marketPrice.ts';
+import { marketTurn } from './marketTurn.ts';
 
 const RATE_PER_MIN = 20;
 const safePath = (p: any) => (typeof p === 'string' && /^\/[A-Za-z0-9/_-]{0,80}$/.test(p) ? p : '');
@@ -94,7 +96,7 @@ export async function handleStaffTurn(args: any) {
   return out && { ...out, shop: shopIdentity(scope) };
 }
 
-async function staffTurn({ userDb, svc, llm, body, scope, now = Date.now() }: any) {
+async function staffTurn({ userDb, svc, llm, webLlm, body, scope, now = Date.now() }: any) {
   const store = svc.StaffAssistantAction;
   const ctx: any = { userDb, svc, scope, now: new Date(now), today: todayIn(scope.timezone, new Date(now)), page: pageHint(body.page), userText: '' };
   if (body.staff_action) return decide(ctx, store, body.staff_action);
@@ -103,6 +105,8 @@ async function staffTurn({ userDb, svc, llm, body, scope, now = Date.now() }: an
   if (!messages.length) return null;
   ctx.userText = messages.filter((m: any) => m.role === 'user').slice(-6).map((m: any) => m.content).join('\n');
   const audit = (tools: string[]) => store.create({ shop_owner_email: scope.tenant, actor_user_id: scope.userId, capability: tools.join(',') || 'none', kind: 'turn', status: 'logged', tools_used: tools, request_id: String(body.request_id || '').slice(0, 64) });
+  // Online Market Price Range: web research only. It gets no shop data and can never become a write.
+  if (routeMarket(messages, body.market_mode === true)) { const { audit: used, ...out } = await marketTurn(webLlm || llm, messages); await audit(used); return out; }
   // Labor time and labor rate are routed before the planner, so they can never become a write.
   const route = routeLabor(messages);
   if (route === 'labor_rate') { await audit(['settings.get']); return laborRateReply(scope); }

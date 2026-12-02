@@ -9,6 +9,8 @@ const btn = {
   minHeight: 36, borderRadius: 999, cursor: "pointer", background: "#1f1206",
   border: "1px solid #f9731666", color: "#fdba74",
 };
+// Source links open in a new tab so the chat (and any open editor) stays in place.
+const MD = { a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: "#7dd3fc", textDecoration: "underline" }}>{children}</a> };
 const srOnly = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" };
 
 // Raw HTML is never rendered: react-markdown escapes it by default (no rehype-raw).
@@ -34,7 +36,7 @@ export default function AiMessageBody({ content, animate = false, onDone, onProg
       {/* Screen readers get the full reply once, never per letter */}
       {typing && <span style={srOnly}>{content}</span>}
       <div className="lbc-ai-md" aria-hidden={typing || undefined}>
-        <ReactMarkdown>{toDisplayMarkdown(shown)}</ReactMarkdown>
+        <ReactMarkdown components={MD}>{toDisplayMarkdown(shown)}</ReactMarkdown>
       </div>
       {(typing || showCopy || estimateText) && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>

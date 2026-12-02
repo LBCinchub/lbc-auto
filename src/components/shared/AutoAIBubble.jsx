@@ -18,6 +18,7 @@ import AiLauncher from "@/components/staff-ai/AiLauncher";
 import AiChatHeader from "@/components/staff-ai/AiChatHeader";
 import AiComposer from "@/components/staff-ai/AiComposer";
 import AiEmptyState from "@/components/staff-ai/AiEmptyState";
+import AiModeToggle from "@/components/staff-ai/AiModeToggle";
 import AiAppointmentOffer from "@/components/staff-ai/AiAppointmentOffer";
 import { BotOrb } from "@/components/staff-ai/BotAvatar";
 import { injectAiChatStyles } from "@/components/staff-ai/aiChatStyles";
@@ -43,6 +44,7 @@ export default function AutoAIBubble({ vehicle = "", description = "" }) {
   const bottomOffset = `calc(${keyboard ? keyboard + 8 : (detailMode || shellOpen || dialogOpen ? 92 : 20)}px + env(safe-area-inset-bottom, 0px))`;
   const [messages, setMessages] = useState([]);
   const [input, setInput]     = useState("");
+  const [marketMode, setMarketMode] = useState(false); // explicit Online Market Price Range mode
   const [loading, setLoading] = useState(false);
   const [pendingImage, setPendingImage] = useState(null); // { file, preview }
   const [savePhoto, setSavePhoto] = useState(null); // { photoUri, preview, aiAnalysis }
@@ -112,7 +114,7 @@ export default function AutoAIBubble({ vehicle = "", description = "" }) {
       const q = (text || input).trim();
       if (!q && !pendingImage) return;
       if (!text) setInput(""); // a suggestion tap never wipes an unsent draft
-      userMsg = { role: "user", content: q || "Please analyze this image.", image: pendingImage?.preview || null };
+      userMsg = { role: "user", content: q || "Please analyze this image.", image: pendingImage?.preview || null, market: marketMode };
       history = [...messages, userMsg];
     }
     const preview = retryOf ? null : pendingImage?.preview || null;
@@ -145,6 +147,7 @@ export default function AutoAIBubble({ vehicle = "", description = "" }) {
         request_id: crypto.randomUUID(),
         shop_key: shopKeyRef.current || undefined,
         read_only: retryOf ? true : undefined,
+        market_mode: userMsg.market ? true : undefined,
       };
       if (imageUrl) {
         payload.image_url = imageUrl;
@@ -195,7 +198,7 @@ export default function AutoAIBubble({ vehicle = "", description = "" }) {
     }
   };
 
-  const placeholder = pendingImage ? "Add A Note (Optional)…" : (vehicle ? `Ask About ${vehicle}…` : "Ask About Parts, Labor Time, Codes…");
+  const placeholder = pendingImage ? "Add A Note (Optional)…" : marketMode ? "Repair + Vehicle, E.g. Front Axle 2019 Honda Civic EX" : (vehicle ? `Ask About ${vehicle}…` : "Ask About Parts, Labor Time, Codes…");
 
   return (
     <AiOverlayLayer>
@@ -282,6 +285,7 @@ export default function AutoAIBubble({ vehicle = "", description = "" }) {
           <input ref={fileInputRef} type="file" accept="image/*" style={{ display:"none" }} onChange={handleFileSelect} />
           <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display:"none" }} onChange={handleFileSelect} />
 
+          <AiModeToggle on={marketMode} onChange={setMarketMode} disabled={loading} />
           <AiComposer inputRef={inputRef} value={input} onChange={setInput} onSend={() => sendMessage()} loading={loading}
             canSend={!!input.trim() || !!pendingImage} placeholder={placeholder}
             onCamera={() => cameraInputRef.current?.click()} onUpload={() => fileInputRef.current?.click()} />

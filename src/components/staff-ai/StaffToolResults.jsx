@@ -8,7 +8,7 @@ const STATUS = {
   not_found: ["Not Found", "#fca5a5"], failed: ["Could Not Check", "#fca5a5"], unavailable: ["Unavailable", "#fca5a5"], invalid: ["Unclear Request", "#fde68a"],
   needs_input: ["Needs Details", "#fde68a"], blocked: ["Blocked", "#fca5a5"], awaiting_confirmation: ["Awaiting Confirm", "#fdba74"],
   saved: ["Saved", "#86efac"], cancelled: ["Cancelled", "#d6d3d1"], unsupported: ["Not Available", "#d6d3d1"],
-  not_connected: ["Not Connected", "#d6d3d1"], forbidden_role: ["Not For Your Role", "#d6d3d1"],
+  not_connected: ["Not Connected", "#d6d3d1"], not_used: ["Not Used", "#d6d3d1"], forbidden_role: ["Not For Your Role", "#d6d3d1"],
 };
 const PROBLEM = new Set(["failed", "unavailable", "not_found", "blocked", "invalid"]);
 const chip = { fontSize: 12, lineHeight: 1.4, padding: "3px 9px", borderRadius: 999, border: "1px solid #f9731633", background: "#120a04" };

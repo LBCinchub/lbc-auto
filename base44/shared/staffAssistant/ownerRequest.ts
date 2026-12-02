@@ -4,6 +4,7 @@ import { handleStaffTurn } from './handler.ts';
 import { ToolError, resolveStaffScope, shopIdentity } from './scope.ts';
 import { withDeadline, replyText } from './deadline.ts';
 
+import { MARKET_MS } from './marketTurn.ts';
 export const LLM_MS = 25000;
 const RETRYABLE = new Set(['timeout', 'rate_limited', 'unavailable', 'empty_reply']);
 const UNAVAILABLE = 'LBC Auto AI Is Unavailable Right Now. Nothing Was Changed. Tap Retry.';
@@ -27,6 +28,8 @@ Image analysis rules:
 - Engine bay: leaks, worn belts, corrosion
 
 Parts: list typical parts and consumables by generic name with quantities when known, under "Typical Parts, Fitment Not Verified". Separate what the stated repair needs from "Inspect, Replace Only If Worn" and "Optional". Never give exact part numbers, brands, fitment, stock or supplier prices as fact; say to confirm by VIN in Parts Lookup or with the supplier. Never state a diagnosis as certain.
+
+Prices: never give an online or market price range from memory. For "how much does X cost" questions, say to turn on "Online Market Price Range" in the chat for a sourced range. Any shop price must come from Shop Settings and be labelled as the shop's own figure.
 
 Reply style (presentation only — never overrides the rules above):
 - Answer first in one or two plain sentences, then at most 2-4 short sections only when useful. For a repair question use bold section titles such as "Parts Needed", "Labor" and "Next Step", only the ones that help. No walls of text.
@@ -59,7 +62,8 @@ export async function handleOwnerRequest({ base44, body, messages, mode, now = D
     // Staff tools: owner chat only (never scanner, never customer mode). Identity = this session.
     if (mode === 'owner' && !image_base64 && !image_url) {
       try {
-        const staff = await handleStaffTurn({ userDb: base44.entities, svc: base44.asServiceRole.entities, user, body, llm, now });
+        const webLlm = (p: any) => withDeadline(Promise.resolve().then(() => base44.integrations.Core.InvokeLLM(p)), MARKET_MS);
+        const staff = await handleStaffTurn({ userDb: base44.entities, svc: base44.asServiceRole.entities, user, body, llm, webLlm, now });
         if (staff) return ok({ ...staff, shop, offer_appointment: false });
       } catch (e: any) {
         if (e instanceof ToolError) return fail(e.code, e.message, { shop, staff: { error_code: e.code, tool_results: [] } });
