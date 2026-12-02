@@ -68,7 +68,7 @@ export async function findCustomers(ctx: any, raw: any) {
   const add = (rs: any[]) => rs.forEach((r) => byId.set(r.id, r));
   let rows: any[] = [];
   let suggestions: any[] = [];
-  if (q.email) rows = await scan(ctx, { email: { $regex: `^${esc(q.email)}$`, $options: 'i' } });
+  if (q.email) rows = (await scan(ctx, { email: { $regex: `^${esc(q.email)}$`, $options: 'i' } })).filter((c: any) => String(c.email || '').trim().toLowerCase() === q.email);
   if (!rows.length && q.phone) rows = (await scan(ctx, { phone: { $regex: esc(q.phone.slice(-4)) } })).filter((c: any) => phoneHit(c, q.phone));
   if (!rows.length && q.tokens.length) {
     const longest = [...q.tokens].sort((a, b) => b.length - a.length)[0];
