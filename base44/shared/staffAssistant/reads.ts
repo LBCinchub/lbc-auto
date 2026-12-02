@@ -1,6 +1,7 @@
 // Read capabilities. Every query is tenant-constrained (ownedPage/ownedScan/getOwned) BEFORE retrieval.
 import { ToolError, getOwned, ownedPage, ownedScan, stampedOwned, shopToday, dayStartUtc, addDays } from './scope.ts';
 import { textQuery } from './validate.ts';
+import { findCustomers } from './customerMatch.ts';
 import * as P from './projections.ts';
 import { FINANCE, OWNER } from './policy.ts';
 
@@ -14,9 +15,10 @@ export const skipArg = { type: 'int', min: 0, max: 5000, desc: 'pagination offse
 export async function pickCustomer(ctx: any, a: any) {
   if (a.customer_id) return getOwned(ctx.svc, 'Customer', a.customer_id, ctx.scope, 'Customer');
   if (!a.query) throw new ToolError('missing', 'Which customer?');
-  const res = await ownedPage(ctx.svc, 'Customer', ctx.scope, textQuery(['full_name', 'phone', 'email'], a.query), { limit: 5 });
-  if (res.rows.length !== 1) return { status: res.rows.length ? 'ambiguous' : 'no_results', items: res.rows.map(P.pCustomer) };
-  return res.rows[0];
+  const { rows, suggestions } = await findCustomers(ctx, a.query);
+  if (rows.length === 1) return rows[0];
+  if (rows.length) return { status: 'ambiguous', items: rows.slice(0, 5).map(P.pCustomer) };
+  return { status: 'no_results', message: `No customer matching "${a.query}" is saved in this shop.`, items: [], suggestions: suggestions.map(P.pCustomer) };
 }
 
 export function range(ctx: any, a: any, defDays = 0) {
@@ -39,7 +41,11 @@ async function resolveRecord(ctx: any, entity: string, numberField: string, a: a
 export const READS: any[] = [
   { name: 'customers.search', module: 'Customers', label: 'Customer Search', description: 'Find customers by name, phone or email; empty query lists recent customers.',
     args: { query: { type: 'string', max: 60 }, skip: skipArg },
-    run: async (ctx: any, a: any) => page(await ownedPage(ctx.svc, 'Customer', ctx.scope, a.query ? textQuery(['full_name', 'phone', 'email'], a.query) : {}, { skip: a.skip }), P.pCustomer) },
+    run: async (ctx: any, a: any) => {
+      if (!a.query) return page(await ownedPage(ctx.svc, 'Customer', ctx.scope, {}, { skip: a.skip }), P.pCustomer);
+      const { rows, suggestions } = await findCustomers(ctx, a.query);
+      return { status: rows.length ? 'ok' : 'no_results', items: rows.slice(0, 10).map(P.pCustomer), has_more: rows.length > 10, ...(rows.length ? {} : { suggestions: suggestions.map(P.pCustomer) }) };
+    } },
   { name: 'customers.get', module: 'Customers', label: 'Customer Details', description: 'One customer with vehicles and open work. Use customer_id or a name/phone query.',
     args: { customer_id: { type: 'id' }, query: { type: 'string', max: 60 } },
     run: async (ctx: any, a: any) => {

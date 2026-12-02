@@ -12,6 +12,11 @@ import { routeParts, partsTurn } from './partsTurn.ts';
 import { replyText } from './deadline.ts';
 import { routeMarket } from './marketPrice.ts';
 import { marketTurn } from './marketTurn.ts';
+import { isChip } from './customerMatch.ts';
+
+// An explicit "create/make an estimate" must never fall through to general advice (which has no
+// shop records and would wrongly say there is no data).
+const ESTIMATE_ASK = /\b(create|make|write|start|build|draft|prepare|new|do)\b[^.?!]{0,40}\b(estimate|quote)\b/i;
 
 const RATE_PER_MIN = 20;
 const safePath = (p: any) => (typeof p === 'string' && /^\/[A-Za-z0-9/_-]{0,80}$/.test(p) ? p : '');
@@ -103,7 +108,10 @@ async function staffTurn({ userDb, svc, llm, webLlm, body, scope, now = Date.now
   await rateLimit(store, scope, now);
   const messages = sanitize(body.messages);
   if (!messages.length) return null;
-  ctx.userText = messages.filter((m: any) => m.role === 'user').slice(-6).map((m: any) => m.content).join('\n');
+  const userMsgs = messages.filter((m: any) => m.role === 'user').slice(-6).map((m: any) => m.content);
+  ctx.userText = userMsgs.join('\n');
+  ctx.latestUser = userMsgs[userMsgs.length - 1] || '';
+  ctx.recentChip = [...userMsgs].reverse().find(isChip) || '';
   const audit = (tools: string[]) => store.create({ shop_owner_email: scope.tenant, actor_user_id: scope.userId, capability: tools.join(',') || 'none', kind: 'turn', status: 'logged', tools_used: tools, request_id: String(body.request_id || '').slice(0, 64) });
   // Online Market Price Range: web research only. It gets no shop data and can never become a write.
   if (routeMarket(messages, body.market_mode === true)) { const { audit: used, ...out } = await marketTurn(webLlm || llm, messages); await audit(used); return out; }
@@ -117,6 +125,9 @@ async function staffTurn({ userDb, svc, llm, webLlm, body, scope, now = Date.now
   const today = scope.timezoneVerified ? ctx.today : 'unknown (shop timezone not set; use only dates the staff wrote, leave from/to empty otherwise)';
   const plan = await planTools(llm, { messages, today, pagePath: safePath(body.page), role: scope.role });
   if (plan.unsupported) { await audit([]); return { reply: UNSUPPORTED[plan.unsupported], staff: { tool_results: [{ label: 'Not Available From Chat', status: 'unsupported' }] } }; }
+  if (!plan.calls.length && ESTIMATE_ASK.test(ctx.latestUser) && CAPABILITIES['estimates.create']) {
+    plan.calls = [{ cap: CAPABILITIES['estimates.create'], args: {}, errors: [] }];
+  }
   if (!plan.calls.length) {
     if (!plan.dropped.length) return null;
     await audit([]);

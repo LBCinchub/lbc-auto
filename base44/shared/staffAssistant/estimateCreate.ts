@@ -7,6 +7,7 @@ import { NeedsInput, resolveCustomer, resolveVehicle, vLabel } from './resolve.t
 import { computeTotals } from '../financialPolicy.ts';
 import { withLease } from '../recordLease.ts';
 import { verifiedReceipt, receiptCopyText } from '../staffEstimateCore.ts';
+import { historyMatch } from './historyPrice.ts';
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const $ = (n: number) => `$${(Number(n) || 0).toFixed(2)}`;
@@ -33,26 +34,30 @@ async function libraryPrice(ctx: any, line: any) {
 export const ESTIMATE_CREATE = {
   name: 'estimates.create', module: 'Estimates', kind: 'create', label: 'Create Estimate',
   description: 'Save a new draft estimate. lines: [{type: part|labor, name, quantity (labor = hours), unit_price}]. Only include numbers the staff member actually said.',
-  args: { customer: { type: 'string', max: 60, desc: 'name or phone' }, customer_id: { type: 'id' }, vehicle: { type: 'string', max: 60 }, vehicle_id: { type: 'id' }, job: { type: 'string', max: 200 }, lines: { type: 'lines', max: 20, required: true } },
+  args: { customer: { type: 'string', max: 60, desc: 'name or phone' }, customer_id: { type: 'id' }, vehicle: { type: 'string', max: 60 }, vehicle_id: { type: 'id' }, job: { type: 'string', max: 200 }, lines: { type: 'lines', max: 20 } },
   async prepare(ctx: any, a: any) {
     const customer = await resolveCustomer(ctx, a);
     const vehicle = await resolveVehicle(ctx, customer, a);
     const missing: string[] = [];
     const lines: any[] = [];
-    for (const l of a.lines) {
+    for (const l of a.lines || []) {
+      // This shop's own past invoices (same vehicle first): a verified source, never a guess.
+      const hist = await historyMatch(ctx, l, customer, vehicle);
       let quantity = l.quantity, qtyNote = '';
       if (quantity != null && !mentioned(quantity, ctx.userText)) quantity = null;
+      if (quantity == null && l.type === 'labor' && hist?.quantity) { quantity = hist.quantity; qtyNote = ` · Hours From ${hist.source}`; }
       if (quantity == null && l.type === 'part') { quantity = 1; qtyNote = ' (Qty 1 Default)'; }
-      if (quantity == null || quantity <= 0) { missing.push(`Labor hours for "${l.name}"`); continue; }
+      if (quantity == null || quantity <= 0) { missing.push(`Labor hours for "${l.name}" (not in your message, and no past invoice in your shop has this job)`); continue; }
       let price = l.unit_price != null && l.unit_price >= 0 && mentioned(l.unit_price, ctx.userText) ? { unit_price: r2(l.unit_price), source: 'You Typed' } : null;
       if (!price && l.type === 'labor' && ctx.scope.laborRate) price = { unit_price: ctx.scope.laborRate, source: 'Shop Labor Rate' };
       if (!price) price = await libraryPrice(ctx, l);
-      if (!price) { missing.push(`Price for "${l.name}"`); continue; }
+      if (!price && hist) price = { unit_price: hist.unit_price, source: `Last Price On ${hist.source}` };
+      if (!price) { missing.push(`Price for "${l.name}" (not in your message, your price library, your past invoices or your inventory)`); continue; }
       lines.push({ type: l.type, name: l.name, quantity, unit_price: price.unit_price, source: price.source + qtyNote, taxable: true });
     }
     if (ctx.scope.taxRate == null) missing.push('Shop tax rate (set it in Settings; tax is never guessed)');
-    if (!lines.length && !missing.length) missing.push('Parts and labor for the estimate');
-    if (missing.length) throw new NeedsInput(missing.map((m) => `Need: ${m}`));
+    if (!lines.length && !missing.length) missing.push('The work to include: name the parts and/or labor (e.g. "front brake pads and 1.5 hr labor")');
+    if (missing.length) throw new NeedsInput([`Found ${customer.full_name} · ${vLabel(vehicle) || 'vehicle'} in your shop. Before I can save the estimate I still need:`, ...missing.map((m) => `• ${m}`), 'Reply with the missing details. Prices are never guessed.']);
     const t = computeTotals(lines, { taxRate: ctx.scope.taxRate, taxTarget: ctx.scope.taxTarget });
     if (t.total <= 0) throw new ToolError('invalid', 'This estimate totals $0.00. Add prices or quantities first.');
     const params = { customer_id: customer.id, vehicle_id: vehicle.id, customer_name: customer.full_name || '', vehicle_info: vLabel(vehicle), job: a.job || '', lines, tax_rate: ctx.scope.taxRate, tax_applies_to: t.taxTarget, totals: { labor: t.labor, parts: t.parts, tax: t.tax, total: t.total } };

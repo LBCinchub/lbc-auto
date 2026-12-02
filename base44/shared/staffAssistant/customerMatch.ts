@@ -9,23 +9,46 @@ export const digits = (s: any) => String(s ?? '').replace(/\D/g, '');
 export const normName = (s: any) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9'\s-]/g, ' ').replace(/['-]/g, '').replace(/\s+/g, ' ').trim();
 export const last4 = (p: any) => digits(p).slice(-4);
-export const customerLabel = (c: any) => `${c.full_name || 'Customer'}${last4(c.phone) ? ` (…${last4(c.phone)})` : ''}`;
+const added = (c: any) => String(c.created_date || '').slice(0, 10);
+// Choice labels are unique within the list: "Name (…1234)", plus "· added YYYY-MM-DD" when the name
+// and phone tail repeat (or there is no phone), so tapping one always resolves to one customer.
+export function customerLabels(list: any[]) {
+  return list.map((c) => {
+    const p = last4(c.phone);
+    const twin = list.some((o) => o !== c && normName(o.full_name) === normName(c.full_name) && last4(o.phone) === p);
+    const parts = [p && `…${p}`, (!p || twin) && added(c) && `added ${added(c)}`].filter(Boolean);
+    return { label: `${c.full_name || 'Customer'}${parts.length ? ` (${parts.join(' · ')})` : ''}`, customer_id: c.id };
+  });
+}
 
-const CHIP = /\((?:…|\.\.\.|\u2026)?\s*(\d{4})\)\s*$/;
-export const isChip = (s: any) => CHIP.test(String(s ?? '').trim());
+const CHIP = /\((?:(?:…|\.\.\.)\s*(\d{4}))?(?:\s*·\s*)?(?:added (\d{4}-\d{2}-\d{2}))?\)\s*$/;
+const chipOf = (s: any) => { const m = String(s ?? '').trim().match(CHIP); return m && (m[1] || m[2]) ? m : null; };
+export const isChip = (s: any) => !!chipOf(s);
+
+// The customer to look up: a chip tapped this turn wins; an earlier chip still wins while the
+// planner repeats the same (shorter) name, so follow-up answers don't re-open the same question.
+export function customerAsked(ctx: any, named: any) {
+  if (isChip(ctx.latestUser)) return ctx.latestUser;
+  const chip = ctx.recentChip;
+  if (!chip) return named;
+  if (!named) return ctx.page ? named : chip;
+  const words = normName(String(chip).replace(CHIP, '')).split(' ');
+  const t = parseCustomerQuery(named).tokens;
+  return t.length && t.every((x) => words.some((w) => w.startsWith(x))) ? chip : named;
+}
 
 export function parseCustomerQuery(raw: any) {
   let q = String(raw ?? '').trim();
-  let tail = '';
-  const chip = q.match(CHIP);
-  if (chip) { tail = chip[1]; q = q.slice(0, chip.index).trim(); }
+  let tail = '', day = '';
+  const chip = chipOf(q);
+  if (chip) { tail = chip[1] || ''; day = chip[2] || ''; q = q.slice(0, chip.index).trim(); }
   const email = (q.match(/[^\s@]+@[^\s@]+\.[^\s@]+/) || [''])[0].toLowerCase();
   const rest = email ? q.replace(email, ' ') : q;
   const name = normName(rest.replace(/[\d()+.]/g, ' '));
   const tokens = name.split(' ').filter((t) => t.length >= 2);
   const d = digits(rest);
   const phone = d.length >= 7 || (d.length >= 4 && !tokens.length) ? d : '';
-  return { name, tokens, email, phone, last4: tail };
+  return { name, tokens, email, phone, last4: tail, day };
 }
 
 const nameWords = (c: any) => normName(c.full_name).split(' ').filter(Boolean);
@@ -60,5 +83,6 @@ export async function findCustomers(ctx: any, raw: any) {
     }
   }
   if (q.last4) rows = rows.filter((c: any) => last4(c.phone) === q.last4);
+  if (q.day) rows = rows.filter((c: any) => added(c) === q.day);
   return { rows, suggestions, searched: q };
 }

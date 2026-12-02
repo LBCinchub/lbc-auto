@@ -1,14 +1,15 @@
 // Resolve the customer / vehicle / record a write targets. Every candidate is tenant-verified; an
 // ambiguous or empty match returns a question instead of guessing.
 import { ToolError, getOwned, ownedPage } from './scope.ts';
-import { textQuery } from './validate.ts';
+import { findCustomers, customerLabels, customerAsked, normName } from './customerMatch.ts';
 
 export class NeedsInput extends Error {
   questions: string[]; options: any[];
   constructor(questions: string[], options: any[] = []) { super(questions.join(' ')); this.questions = questions; this.options = options; }
 }
 const vLabel = (v: any) => [v.year, v.make, v.model, v.trim].filter(Boolean).join(' ');
-const last4 = (p: any) => String(p || '').replace(/\D/g, '').slice(-4);
+// Short distinguishing tag for two vehicles with the same year/make/model: plate, else VIN tail.
+const vTag = (v: any) => String(v.license_plate || (v.vin ? String(v.vin).slice(-6) : '')).toUpperCase();
 
 // Page context is a HINT only: used when the staff member names nothing, and still ownership-checked.
 export function pageHint(path: any) {
@@ -18,11 +19,16 @@ export function pageHint(path: any) {
 
 export async function resolveCustomer(ctx: any, a: any) {
   if (a.customer_id) return getOwned(ctx.svc, 'Customer', a.customer_id, ctx.scope, 'Customer');
-  if (a.customer) {
-    const res = await ownedPage(ctx.svc, 'Customer', ctx.scope, textQuery(['full_name', 'phone', 'email'], a.customer), { limit: 6 });
-    if (res.rows.length === 1) return res.rows[0];
-    if (!res.rows.length) throw new NeedsInput([`No customer matching "${a.customer}" was found in your shop. Add the customer first, or check the name or phone.`]);
-    throw new NeedsInput([`More than one customer matches "${a.customer}". Which one?`], res.rows.map((c: any) => ({ label: `${c.full_name}${last4(c.phone) ? ` (…${last4(c.phone)})` : ''}`, customer_id: c.id })));
+  // A tapped choice chip ("Name (…1234)") is the staff member's answer to our own question: it wins.
+  const asked = customerAsked(ctx, a.customer);
+  if (asked) {
+    const { rows, suggestions, searched } = await findCustomers(ctx, asked);
+    if (rows.length === 1) return rows[0];
+    const shown = String(asked).slice(0, 60);
+    if (rows.length) throw new NeedsInput([`${rows.length} customers in your shop match "${shown}". Which one?${rows.length > 6 ? ' (Showing 6: add a phone number to narrow it.)' : ''}`], customerLabels(rows.slice(0, 6)));
+    const how = [searched.email && 'email', searched.phone && 'phone', searched.tokens.length && 'name'].filter(Boolean).join(' / ') || 'name';
+    if (suggestions.length) throw new NeedsInput([`No customer in your shop exactly matches "${shown}" (checked ${how}). Did you mean one of these?`], customerLabels(suggestions));
+    throw new NeedsInput([`Missing customer: no customer matching "${shown}" is saved in your shop (checked ${how}). Check the spelling, try their phone number, or add the customer first.`]);
   }
   const hint = ctx.page;
   if (hint?.entity === 'Customer') return getOwned(ctx.svc, 'Customer', hint.id, ctx.scope, 'Customer');
@@ -36,11 +42,21 @@ export async function resolveVehicle(ctx: any, customer: any, a: any) {
   else if (ctx.page?.entity === 'Vehicle' && !a.vehicle) v = await getOwned(ctx.svc, 'Vehicle', ctx.page.id, ctx.scope, 'Vehicle');
   if (v) { if (v.customer_id !== customer.id) throw new ToolError('forbidden', 'That vehicle does not belong to this customer.', 403); return v; }
   const res = await ownedPage(ctx.svc, 'Vehicle', ctx.scope, { customer_id: customer.id }, { limit: 10 });
-  const words = String(a.vehicle || '').toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = res.rows.filter((x: any) => x.customer_id === customer.id && words.every((w) => `${vLabel(x)} ${x.vin || ''} ${x.license_plate || ''}`.toLowerCase().includes(w)));
+  const mine = res.rows.filter((x: any) => x.customer_id === customer.id);
+  const hay = (x: any) => ` ${normName(`${vLabel(x)} ${x.vin || ''} ${x.license_plate || ''} ${vTag(x)}`)} `;
+  const words = normName(a.vehicle).split(' ').filter(Boolean);
+  let hits = mine.filter((x: any) => words.every((w) => hay(x).includes(w)));
+  // A tapped vehicle chip / a vehicle named only in the latest message.
+  if (hits.length !== 1) {
+    const said = ` ${normName(ctx.latestUser)} `;
+    const named = mine.filter((x: any) => { const w = normName(`${vLabel(x)} ${vTag(x)}`).split(' ').filter(Boolean); return w.length > 0 && w.every((t) => said.includes(` ${t} `)); });
+    if (named.length === 1) hits = named;
+  }
   if (hits.length === 1) return hits[0];
-  if (!res.rows.length) throw new NeedsInput([`${customer.full_name} has no vehicle on file. Add the vehicle first.`]);
-  throw new NeedsInput([`Which of ${customer.full_name}'s vehicles?`], (hits.length ? hits : res.rows).map((x: any) => ({ label: vLabel(x) || 'Vehicle', vehicle_id: x.id })));
+  if (!mine.length) throw new NeedsInput([`Missing vehicle: ${customer.full_name} has no vehicle saved in your shop. Add the vehicle to their profile first.`]);
+  const list = hits.length ? hits : mine;
+  throw new NeedsInput([a.vehicle && !hits.length ? `${customer.full_name} has no saved vehicle matching "${String(a.vehicle).slice(0, 60)}". Which of their vehicles?` : `Which of ${customer.full_name}'s vehicles?`],
+    list.map((x: any) => ({ label: `${vLabel(x) || 'Vehicle'}${list.filter((y: any) => vLabel(y) === vLabel(x)).length > 1 && vTag(x) ? ` ${vTag(x)}` : ''}`, vehicle_id: x.id })));
 }
 
 export async function resolveByNumber(ctx: any, entity: string, field: string, a: any, label: string) {
