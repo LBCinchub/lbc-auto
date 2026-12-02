@@ -1,7 +1,7 @@
 // Resolve the customer / vehicle / record a write targets. Every candidate is tenant-verified; an
 // ambiguous or empty match returns a question instead of guessing.
 import { ToolError, getOwned, ownedPage } from './scope.ts';
-import { findCustomers, customerLabels, customerAsked, normName } from './customerMatch.ts';
+import { findCustomers, customerLabels, customerAsked, normName, withTypedPhone } from './customerMatch.ts';
 
 export class NeedsInput extends Error {
   questions: string[]; options: any[];
@@ -20,7 +20,9 @@ export function pageHint(path: any) {
 export async function resolveCustomer(ctx: any, a: any) {
   if (a.customer_id) return getOwned(ctx.svc, 'Customer', a.customer_id, ctx.scope, 'Customer');
   // A tapped choice chip ("Name (…1234)") is the staff member's answer to our own question: it wins.
-  const asked = customerAsked(ctx, a.customer);
+  // A phone staff typed alongside the name is kept for lookup, unless it is a field being written.
+  const named = customerAsked(ctx, a.customer);
+  const asked = a.phone ? named : withTypedPhone(ctx, named);
   if (asked) {
     const { rows, suggestions, searched } = await findCustomers(ctx, asked);
     if (rows.length === 1) return rows[0];

@@ -9,6 +9,9 @@ export const digits = (s: any) => String(s ?? '').replace(/\D/g, '');
 export const normName = (s: any) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9'\s-]/g, ' ').replace(/['-]/g, '').replace(/\s+/g, ' ').trim();
 export const last4 = (p: any) => digits(p).slice(-4);
+// Canonical phone: digits only, without a leading +1/1 country code on an 11-digit NANP number.
+export const canonPhone = (p: any) => { const d = digits(p); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; };
+const FILLER = new Set(['at', 'phone', 'number', 'num', 'no', 'cell', 'mobile', 'tel', 'ph', 'customer', 'client', 'with', 'for', 'named', 'called', 'the', 'find', 'lookup', 'look', 'up', 'search', 'email', 'and']);
 const added = (c: any) => String(c.created_date || '').slice(0, 10);
 // Choice labels are unique within the list: "Name (…1234)", plus "· added YYYY-MM-DD" when the name
 // and phone tail repeat (or there is no phone), so tapping one always resolves to one customer.
@@ -27,6 +30,16 @@ export const isChip = (s: any) => !!chipOf(s);
 
 // The customer to look up: a chip tapped this turn wins; an earlier chip still wins while the
 // planner repeats the same (shorter) name, so follow-up answers don't re-open the same question.
+// The planner sometimes passes only the name ("Tarek") although staff typed a phone too: keep it.
+const PHONE_IN_TEXT = /(?:\+?1[\s.-]*)?\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}/;
+export function withTypedPhone(ctx: any, named: any) {
+  if (!named || isChip(named) || digits(named).length >= 7) return named;
+  const text = String(ctx?.latestUser ?? '');
+  // "change John's phone to 613…" — that number is the new value, not who to look up.
+  if (/\b(change|update|set|edit|replace|correct)\b/i.test(text)) return named;
+  const m = text.match(PHONE_IN_TEXT);
+  return m ? `${named} ${m[0]}` : named;
+}
 export function customerAsked(ctx: any, named: any) {
   if (isChip(ctx.latestUser)) return ctx.latestUser;
   const chip = ctx.recentChip;
@@ -44,9 +57,12 @@ export function parseCustomerQuery(raw: any) {
   if (chip) { tail = chip[1] || ''; day = chip[2] || ''; q = q.slice(0, chip.index).trim(); }
   const email = (q.match(/[^\s@]+@[^\s@]+\.[^\s@]+/) || [''])[0].toLowerCase();
   const rest = email ? q.replace(email, ' ') : q;
-  const name = normName(rest.replace(/[\d()+.]/g, ' '));
+  // Filler words ("Tarek at phone 613…") are not part of the name.
+  const words = normName(rest.replace(/[\d()+.]/g, ' ')).split(' ').filter(Boolean);
+  const kept = words.filter((w) => !FILLER.has(w));
+  const name = (kept.length ? kept : words).join(' ');
   const tokens = name.split(' ').filter((t) => t.length >= 2);
-  const d = digits(rest);
+  const d = canonPhone(rest);
   const phone = d.length >= 7 || (d.length >= 4 && !tokens.length) ? d : '';
   return { name, tokens, email, phone, last4: tail, day };
 }
@@ -54,7 +70,16 @@ export function parseCustomerQuery(raw: any) {
 const nameWords = (c: any) => normName(c.full_name).split(' ').filter(Boolean);
 const allTokens = (c: any, tokens: string[]) => { const w = nameWords(c); return tokens.every((t) => w.some((x) => x.startsWith(t))); };
 const anyToken = (c: any, tokens: string[]) => { const w = nameWords(c); return tokens.some((t) => t.length >= 3 && w.some((x) => x.startsWith(t))); };
-const phoneHit = (c: any, d: string) => { const p = digits(c.phone); return !!p && (d.length >= 7 ? p.endsWith(d.slice(-10)) || d.endsWith(p) : p.includes(d)); };
+// Same number: canonical 10-digit NANP equality, a 7-digit local number stored without area code,
+// or (for a partial query) the stored number ending with / containing the typed digits.
+export const phoneHit = (c: any, d: string) => {
+  const p = canonPhone(c.phone), q = canonPhone(d);
+  if (!p || !q) return false;
+  if (q.length >= 10) return p === q || (p.length === 7 && q.endsWith(p));
+  return q.length >= 7 ? p.endsWith(q) : p.includes(q);
+};
+// Server-side pre-filter on the last 4 digits, tolerant of spaces/punctuation inside the stored value.
+const tailRegex = (d: string) => d.slice(-4).split('').join('\\D*');
 
 async function scan(ctx: any, query: any) {
   const rows = await ctx.svc.Customer.filter(ownerQuery('Customer', ctx.scope, query), '-updated_date', SCAN, 0);
@@ -69,7 +94,15 @@ export async function findCustomers(ctx: any, raw: any) {
   let rows: any[] = [];
   let suggestions: any[] = [];
   if (q.email) rows = (await scan(ctx, { email: { $regex: `^${esc(q.email)}$`, $options: 'i' } })).filter((c: any) => String(c.email || '').trim().toLowerCase() === q.email);
-  if (!rows.length && q.phone) rows = (await scan(ctx, { phone: { $regex: esc(q.phone.slice(-4)) } })).filter((c: any) => phoneHit(c, q.phone));
+  if (!rows.length && q.phone) {
+    rows = (await scan(ctx, { phone: { $regex: tailRegex(q.phone) } })).filter((c: any) => phoneHit(c, q.phone));
+    // A name given with the phone narrows shared numbers (exact name first), never empties the result.
+    if (rows.length > 1 && q.tokens.length) {
+      const exact = rows.filter((c: any) => normName(c.full_name) === q.name);
+      const all = rows.filter((c: any) => allTokens(c, q.tokens));
+      rows = exact.length ? exact : all.length ? all : rows;
+    }
+  }
   if (!rows.length && q.tokens.length) {
     const longest = [...q.tokens].sort((a, b) => b.length - a.length)[0];
     const pool = await scan(ctx, { full_name: { $regex: esc(longest), $options: 'i' } });
