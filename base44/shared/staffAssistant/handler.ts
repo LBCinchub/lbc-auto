@@ -16,7 +16,7 @@ import { isChip } from './customerMatch.ts';
 
 // An explicit "create/make an estimate" must never fall through to general advice (which has no
 // shop records and would wrongly say there is no data).
-const ESTIMATE_ASK = /\b(create|make|write|start|build|draft|prepare|new|do)\b[^.?!]{0,40}\b(estimate|quote)\b/i;
+const ESTIMATE_ASK = /\b(create|make|write|build|prepare|start)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(estimate|quote)\b/i;
 
 const RATE_PER_MIN = 20;
 const safePath = (p: any) => (typeof p === 'string' && /^\/[A-Za-z0-9/_-]{0,80}$/.test(p) ? p : '');
@@ -125,8 +125,10 @@ async function staffTurn({ userDb, svc, llm, webLlm, body, scope, now = Date.now
   const today = scope.timezoneVerified ? ctx.today : 'unknown (shop timezone not set; use only dates the staff wrote, leave from/to empty otherwise)';
   const plan = await planTools(llm, { messages, today, pagePath: safePath(body.page), role: scope.role });
   if (plan.unsupported) { await audit([]); return { reply: UNSUPPORTED[plan.unsupported], staff: { tool_results: [{ label: 'Not Available From Chat', status: 'unsupported' }] } }; }
-  if (!plan.calls.length && ESTIMATE_ASK.test(ctx.latestUser) && CAPABILITIES['estimates.create']) {
-    plan.calls = [{ cap: CAPABILITIES['estimates.create'], args: {}, errors: [] }];
+  // ...nor be answered with a read-only lookup: keep the customer the planner looked up.
+  if (ESTIMATE_ASK.test(ctx.latestUser) && !plan.unsupported && !plan.calls.some((c: any) => c.cap.kind !== 'read') && CAPABILITIES['estimates.create']) {
+    const customer = plan.calls.map((c: any) => c.args?.customer || c.args?.query).find(Boolean);
+    plan.calls = [{ cap: CAPABILITIES['estimates.create'], args: customer ? { customer } : {}, errors: [] }];
   }
   if (!plan.calls.length) {
     if (!plan.dropped.length) return null;
