@@ -30,9 +30,9 @@ const turn = (env, msgs, { research = GOOD, log = [], market_mode, webLlm } = {}
     body: { messages: typeof msgs === 'string' ? [{ role: 'user', content: msgs }] : msgs, market_mode } });
 };
 
-test('intent: explicit phrasing and plain price questions route; shop and write questions do not', () => {
+test('intent: only explicit market phrasing routes; plain price, shop and write questions do not', () => {
   assert.ok(marketIntent('online market price for axle replacement 2019 civic'));
-  assert.ok(marketIntent('how much does a front axle replacement cost for a 2019 honda civic'));
+  assert.ok(!marketIntent('how much does a front axle replacement cost for a 2019 honda civic'), 'plain price questions use this shop\'s saved prices');
   assert.ok(!marketIntent('how much did we charge for the axle on invoice 1001'));
   assert.ok(!marketIntent('price lib brake labor'));
   assert.ok(!marketIntent('labor time front axle 2019 civic'));

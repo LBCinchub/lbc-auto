@@ -39,7 +39,7 @@ test('active shop: response names the verified shop; a foreign or forged shop_ke
   assert.deepEqual(out.shop, { key: 'shop_uA', name: 'A Shop', role: 'owner', verified: true });
   await assert.rejects(turn(env, A, { calls: [] }, { shop_key: 'shop_uB' }), (e) => e.code === 'shop_mismatch' && e.status === 403);
   // Client tenant hints are ignored entirely.
-  const forged = await turn(env, A, { calls: [{ name: 'invoices.list', args: { status: 'open' } }] }, { shop_email: 'b@shop.com', shop_owner_email: 'b@shop.com', role: 'admin', mode: 'admin' }, []);
+  const forged = await turn(env, A, { calls: [{ name: 'invoices.list', args: { status: 'open' } }] }, { messages: [{ role: 'user', content: 'show open invoices' }], shop_email: 'b@shop.com', shop_owner_email: 'b@shop.com', role: 'admin', mode: 'admin' }, []);
   assert.equal(forged.shop.key, 'shop_uA');
 });
 
@@ -55,12 +55,12 @@ test('membership is revalidated every call: lost subscription or shop setup remo
 test('cross-shop ids, names and summaries never leak; prompt sees only this shop', async () => {
   const env = await setup();
   const prompts = [];
-  const out = await turn(env, A, { calls: [{ name: 'customers.get', args: { customer_id: env.bob.id } }, { name: 'invoices.list', args: { status: 'open' } }, { name: 'suppliers.list', args: {} }] }, {}, prompts);
+  const out = await turn(env, A, { calls: [{ name: 'customers.get', args: { customer_id: env.bob.id } }, { name: 'invoices.list', args: { status: 'open' } }, { name: 'suppliers.list', args: {} }] }, { messages: [{ role: 'user', content: 'show bob, open invoices and suppliers' }] }, prompts);
   const composed = prompts[1];
   assert.equal(out.staff.tool_results[0].status, 'not_found');
   assert.ok(composed.includes('INV-A1') && !composed.includes('INV-B1') && !composed.includes('Bob Other'));
   assert.ok(composed.includes('NAPA') && !composed.includes('SecretSupplierB'));
-  const bal = await turn(env, A, { calls: [{ name: 'customers.balance', args: { query: 'John' } }] }, {}, (prompts.length = 0, prompts));
+  const bal = await turn(env, A, { calls: [{ name: 'customers.balance', args: { query: 'John' } }] }, { messages: [{ role: 'user', content: "what is John's balance?" }] }, (prompts.length = 0, prompts));
   assert.ok(prompts[1].includes('"open_balance":200'));
 });
 

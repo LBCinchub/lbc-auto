@@ -8,6 +8,7 @@ import { computeTotals } from '../financialPolicy.ts';
 import { withLease } from '../recordLease.ts';
 import { verifiedReceipt, receiptCopyText } from '../staffEstimateCore.ts';
 import { historyMatch } from './historyPrice.ts';
+import { searchLibrary, searchInventory, itemTokens, sameWords } from './priceSources.ts';
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const $ = (n: number) => `$${(Number(n) || 0).toFixed(2)}`;
@@ -20,13 +21,14 @@ async function sha(s: string) {
 export const estimateNumberFor = async (tenant: string, actionId: string) => `EST-${(await sha(`${tenant}:staff-ai:${actionId}`)).slice(0, 6).toUpperCase()}`;
 
 async function libraryPrice(ctx: any, line: any) {
-  const lib = await ctx.svc.LineItemLibrary.filter({ shop_owner_email: ctx.scope.tenant, type: line.type, item_name: line.name }, '-times_used', 3);
-  const hit = lib.find((r: any) => lc(r.shop_owner_email) === ctx.scope.tenant && lc(r.item_name) === lc(line.name) && r.last_unit_price > 0);
-  if (hit) return { unit_price: r2(hit.last_unit_price), source: 'Last Used Price (Your Price Library)' };
+  // Same item words only (case, order, plurals, punctuation ignored), so "Front Brake Pads" uses the
+  // saved "front brake pad" price but never a different item or side.
+  const words = itemTokens(line.name);
+  const hit = (await searchLibrary(ctx, words, line.type)).find((r: any) => sameWords(line.name, r.item_name) && r.last_unit_price > 0);
+  if (hit) return { unit_price: r2(hit.last_unit_price), source: `Last Used Price (Your Price Library: ${hit.item_name})` };
   if (line.type === 'part') {
-    const parts = await ctx.svc.Part.filter({ name: line.name, created_by_id: ctx.scope.userId }, '-created_date', 3);
-    const p = parts.find((x: any) => owned(x, ctx.scope) && lc(x.name) === lc(line.name) && x.sale_price > 0);
-    if (p) return { unit_price: r2(p.sale_price), source: 'Inventory Sale Price' };
+    const p = (await searchInventory(ctx, words)).find((x: any) => sameWords(line.name, x.name));
+    if (p) return { unit_price: r2(p.sale_price), source: 'Inventory Sale Price (Retail)' };
   }
   return null;
 }

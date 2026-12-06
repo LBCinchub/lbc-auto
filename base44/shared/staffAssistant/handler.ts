@@ -13,6 +13,13 @@ import { replyText } from './deadline.ts';
 import { routeMarket } from './marketPrice.ts';
 import { marketTurn } from './marketTurn.ts';
 import { isChip } from './customerMatch.ts';
+import { routePrice, priceTurn } from './priceTurn.ts';
+
+// Invoice/history reads run only when the latest message asks about documents, money or past work.
+// A follow-up repair question ("do the rotors need replacing?") must not re-fetch an invoice that
+// merely appeared earlier in the chat: those calls are dropped and the turn becomes general advice.
+const HISTORY_TOOLS = new Set(['invoices.get', 'invoices.list', 'customers.balance', 'vehicles.history', 'reports.summary']);
+const RECORD_ASK = /\b(inv|est|ro)-[a-z0-9]|\b(invoices?|bills?|balances?|owe[sd]?|owing|unpaid|overdue|outstanding|due|receivables?|accounts?|statements?|spen[dt]|paid|pay(ment)?s?|charged?|history|records?|service[ds]?|visits?|last\s+time|previous(ly)?|before|totals?|revenue|money|summar(y|ies|i[sz]e)|reports?|collected|sales|made|earn(ed|ings)?|expenses?|this\s+(month|week|year|one|doc(ument)?)|today|yesterday|done\s+on|work\s+done|mileage|details?|lines?|items?)\b/i;
 
 // An explicit "create/make an estimate" must never fall through to general advice (which has no
 // shop records and would wrongly say there is no data).
@@ -39,6 +46,8 @@ RULES:
 - If a tool status is not "ok", say plainly what could not be found or loaded. Never present a failed or missing lookup as zero.
 - If has_more or partial is true, say there are more results than shown. A null total means it could not be computed: say so.
 - Each tool result has a module and as_of time; when giving figures, say which module they come from (e.g. "From Invoices").
+- Invoice, estimate and repair order prices are HISTORY: give the document date and say it was charged then. Never call them the current price; current prices come only from the Price Library or inventory.
+- Answer the latest message. Do not repeat earlier records unless the latest message asks about them.
 - Nothing was created or changed in this turn; never say otherwise.
 - Dates are shop dates${scope.timezoneVerified ? '' : ' (shop timezone not set, UTC used: mention this if dates matter)'}. Do not show record ids.
 - Be brief: short sentences or a short list. No emojis for money.
@@ -115,6 +124,10 @@ async function staffTurn({ userDb, svc, llm, webLlm, body, scope, now = Date.now
   const audit = (tools: string[]) => store.create({ shop_owner_email: scope.tenant, actor_user_id: scope.userId, capability: tools.join(',') || 'none', kind: 'turn', status: 'logged', tools_used: tools, request_id: String(body.request_id || '').slice(0, 64) });
   // Online Market Price Range: web research only. It gets no shop data and can never become a write.
   if (routeMarket(messages, body.market_mode === true)) { const { audit: used, ...out } = await marketTurn(webLlm || llm, messages); await audit(used); return out; }
+  // "How much now" / "what did we charge last time": this shop's saved prices first, invoices only as
+  // dated history. Routed before the planner and labor follow-ups; read-only, no model call.
+  const priceRoute = routePrice(messages);
+  if (priceRoute) { const { audit: used, ...out } = await priceTurn(ctx, messages, priceRoute); await audit(used); return out; }
   // Labor time and labor rate are routed before the planner, so they can never become a write.
   const route = routeLabor(messages);
   if (route === 'labor_rate') { await audit(['settings.get']); return laborRateReply(scope); }
@@ -129,6 +142,11 @@ async function staffTurn({ userDb, svc, llm, webLlm, body, scope, now = Date.now
   if (ESTIMATE_ASK.test(ctx.latestUser) && !plan.unsupported && !plan.calls.some((c: any) => c.cap.kind !== 'read') && CAPABILITIES['estimates.create']) {
     const customer = plan.calls.map((c: any) => c.args?.customer || c.args?.query).find(Boolean);
     plan.calls = [{ cap: CAPABILITIES['estimates.create'], args: customer ? { customer } : {}, errors: [] }];
+  }
+  if (!plan.calls.some((c: any) => c.cap.kind !== 'read') && !RECORD_ASK.test(ctx.latestUser)) {
+    const kept = plan.calls.filter((c: any) => !HISTORY_TOOLS.has(c.cap.name));
+    if (kept.length < plan.calls.length && !kept.length) return null;
+    plan.calls = kept;
   }
   if (!plan.calls.length) {
     if (!plan.dropped.length) return null;

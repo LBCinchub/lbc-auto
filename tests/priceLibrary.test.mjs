@@ -59,8 +59,17 @@ test('captured planner replies produce validated price-library args', () => {
   assert.deepEqual(junk.dropped, ['invoices.delete']);
 });
 
+test('"check brake labor price" is a current-price question: shop price turn reads the library, no planner', async () => {
+  const env = await setup();
+  const { out, prompts } = await run(env, RAW.check_brake_labor_price, 'check brake labor price');
+  assert.equal(prompts.length, 0);
+  assert.match(out.reply, /Front Brake Labor \(Labor\): \$\d+\.\d\d\/Hr · Saved In Your Price Library/);
+  assert.ok(!out.reply.includes('Other Shop') && !out.reply.includes('999'));
+  assert.equal(out.staff.tool_results[0].label, 'Shop Price Library');
+  assert.equal(env.s.tables.Estimate, undefined);
+});
+
 for (const [key, text, expectItems] of [
-  ['check_brake_labor_price', 'check brake labor price', ['Front Brake Labor']],
   ['explicit_query', 'Read only: use price_library.search with args query="brake" and type="labor". Do not change any record or send anything.', ['Front Brake Labor']],
   ['price_lib_brake', 'price lib brake', ['Front Brake Labor', 'Brake Pads Front']],
 ]) {

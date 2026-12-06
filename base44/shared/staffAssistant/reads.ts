@@ -4,6 +4,7 @@ import { textQuery } from './validate.ts';
 import { findCustomers, withTypedPhone } from './customerMatch.ts';
 import * as P from './projections.ts';
 import { FINANCE, OWNER } from './policy.ts';
+import { searchLibrary, itemTokens } from './priceSources.ts';
 
 const r2 = (v: any) => Math.round((Number(v) || 0) * 100) / 100;
 export const page = (res: any, f: (x: any) => any, extra: any = {}) => ({ status: res.rows.length ? 'ok' : 'no_results', items: res.rows.map(f), has_more: res.has_more, next_skip: res.next_skip, ...extra });
@@ -126,9 +127,9 @@ export const READS: any[] = [
     ask: 'Which part or labor item should I look up in your Price Library?',
     args: { query: { type: 'string', max: 60, required: true }, type: { type: 'enum', values: ['part', 'labor'] } },
     run: async (ctx: any, a: any) => {
-      const rows = await ctx.svc.LineItemLibrary.filter({ shop_owner_email: ctx.scope.tenant, ...textQuery(['item_name'], a.query), ...(a.type ? { type: a.type } : {}) }, '-times_used', 11);
-      const ok = rows.filter((r: any) => stampedOwned(r, ctx.scope));
-      return { status: ok.length ? 'ok' : 'no_results', items: ok.slice(0, 10).map((r: any) => ({ item_name: r.item_name, type: r.type, last_unit_price: r2(r.last_unit_price), times_used: r.times_used })), has_more: ok.length > 10, note: 'Last-used prices are memory, not an approved current price.' };
+      // Word match (any order, plurals, sides): "front brake pads" finds "Front Brake Pad Set".
+      const ok = await searchLibrary(ctx, itemTokens(a.query), a.type);
+      return { status: ok.length ? 'ok' : 'no_results', items: ok.slice(0, 10), has_more: ok.length > 10, note: 'Saved last-used prices from this shop\'s Price Library (labor = per hour): memory, not an approved current price, and not a supplier quote.' };
     } },
   { name: 'team.list', module: 'Team', label: 'Team Members', description: 'Mechanics and office staff with status (pay rates are owner-only).', args: {}, roles: FINANCE,
     run: async (ctx: any) => page(await ownedPage(ctx.svc, 'Mechanic', ctx.scope, {}, { limit: 25 }), P.pMechanic) },

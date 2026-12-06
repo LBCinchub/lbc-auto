@@ -1,22 +1,19 @@
 // Online Market Price Range: intent routing and request parsing (pure, no data access).
 // This mode never reads shop invoices, history, estimates or prices, and never writes.
-import { laborIntent, parseVehicle, parseJob, missingQuestions, stripInstructions, VIN_RE, MAKES } from './laborTime.ts';
-import { partsIntent } from './partsTurn.ts';
+import { parseVehicle, parseJob, missingQuestions, stripInstructions, VIN_RE, MAKES } from './laborTime.ts';
 import { laborThread } from './laborTurn.ts';
 
 export const MARKET_ASK = 'For An Online Market Price Range';
 const EXPLICIT_RE = /\b(online|market)\s+(market\s+)?(price|prices|pricing|cost|costs|rate|rates)\b|\bmarket\s+(price\s+)?range\b|\bgoing\s+rates?\b|\baverage\s+(price|cost)s?\b/i;
-const PRICE_RE = /\bhow\s+much\s+(does|do|would|will|should|is|for|to|it|are)\b|\b(price|cost|quote)s?\s+(range\s+)?(for|of|to)\b|\bwhat\s+(does|do|would|should|will)\b[^?]*\bcost\b|\bcosts?\s+to\b/i;
-// Shop-record or own-price questions stay with the shop tools.
-const SHOP_RE = /\b(invoices?|estimates?|unpaid|balance|revenue|customers?|my|our|we|shop'?s?|price\s*lib(rary)?|inventory|stock|payroll|charged?|billed)\b/i;
 const WRITE_RE = /\b(create|make|write|save|draft|build|send|book)\b[^.?!]*\b(estimate|quote|invoice|order|appointment)s?\b/i;
 const FOLLOW_UP_BLOCK = /\b(show|list|create|make|write|save|unpaid|invoices?|appointments?|customers?|estimates?|orders?)\b/i;
 
 export function marketIntent(t: string) {
   const s = String(t || '');
   if (WRITE_RE.test(s)) return false;
-  if (EXPLICIT_RE.test(s)) return true;
-  return PRICE_RE.test(s) && !SHOP_RE.test(s) && !laborIntent(s) && !partsIntent(s);
+  // Web research only when asked for by name (or the Market toggle). A plain "how much for X" is a
+  // question about THIS shop's prices and goes to the shop price turn, never to the web.
+  return EXPLICIT_RE.test(s);
 }
 
 export function routeMarket(messages: any[], modeOn = false) {

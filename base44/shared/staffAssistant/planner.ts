@@ -22,7 +22,9 @@ RULES:
 - If the staff asks to take a payment/refund, delete something, send a text/email, or convert a document, set unsupported accordingly and calls [].
 - "this customer"/"this car" with no name: leave customer args empty (the page is used).
 - Give each call's args as a list of {key, value} pairs, value as text. Include ONLY keys the staff stated (or the rules above require); leave everything else out. Estimate lines go in "lines" (quantity and unit_price as text, "" when not stated).
-- Search words go in the query pair as plain text, e.g. "price lib brake" -> price_library.search args [{key:"query",value:"brake"}]; add a type pair (labor or part) only when the staff said labor/labour or part. If no item is named, leave query out.
+- Search words go in the query pair as plain text, e.g. "price lib brake" -> price_library.search args [{key:"query",value:"brake"}]; add a type pair (labor or part) only when the staff said labor/labour or part. If the latest message does not name the item but an earlier staff message did, use that item as the query; leave query out only when no item was named at all.
+- Answer the LATEST message. Follow-up repair, procedure or diagnostic questions (why, should I replace, how to, specs, symptoms) need NO tools, even when earlier messages showed an invoice or history. Use invoices.*, customers.balance or vehicles.history only when the latest message asks about invoices, balances, payments or past work.
+- Current prices come from price_library.search (saved prices), never from invoices. Use invoice lines only when the staff asks what was charged before.
 
 CONVERSATION (staff messages are requests; assistant messages are past replies):
 ${messages.map((m) => `${m.role === 'user' ? 'Staff' : 'Assistant'}: ${m.content}`).join('\n')}
