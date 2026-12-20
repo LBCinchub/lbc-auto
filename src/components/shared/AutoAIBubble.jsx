@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { shouldAnimate } from "@/lib/typewriter";
 import { X, Pin } from "lucide-react";
 import { base44 } from "@/api/base44Client";
-import SavePhotoToProfile from "@/components/photos/SavePhotoToProfile";
+import SavePhotoToProfile from "@/components/photo/SavePhotoToProfile";
 import AiMessageBody from "@/components/shared/AiMessageBody";
 import StaffEstimateResult from "@/components/shared/StaffEstimateResult";
 import AiOverlayLayer from "@/components/shared/AiOverlayLayer";
@@ -19,7 +19,7 @@ import AiChatHeader from "@/components/staff-ai/AiChatHeader";
 import AiComposer from "@/components/staff-ai/AiComposer";
 import AiEmptyState from "@/components/staff-ai/AiEmptyState";
 import AiAppointmentOffer from "@/components/staff-ai/AiAppointmentOffer";
-import { BotOrb } from "@/components/staff-ai/BotAvatar";
+import { BotOrb } from "@/components/staff-ai/BotOrb";
 import { injectAiChatStyles } from "@/components/staff-ai/aiChatStyles";
 import { requestAiReply } from "@/lib/aiChatRequest";
 
@@ -35,26 +35,28 @@ const HISTORY_WINDOW = 6;
 const LAUNCHER_ONLY = true;
 const MAX_STORED_MESSAGES = 50;
 
-// Chat history is restored from session storage after a navigation or reload.
-// Images are stored as thumbnails so a photo never breaks the storage quota.
-function loadStoredMessages(storageKey, seed) {
+// Chat history is restored from localStorage after a navigation or reload — images are stored as
+// thumbnails so a photo never breaks the storage quota.
+function loadStoredMessages(key) {
   try {
-    const raw = sessionStorage.getItem(storageKey);
-    if (!raw) return seed;
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return seed;
-    return parsed.filter((m) => m && typeof m.content === "string");
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((m) => m && typeof m.content === "string")
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => ({ ...m, animate: false }))
+      .slice(-MAX_STORED_MESSAGES);
   } catch {
-    return seed;
+    return [];
   }
 }
 
-function toStorableMessage(message) {
-  if (!message || typeof message !== "object") return null;
-  const out = { ...message };
-  delete out.image;
-  delete out.isPhoto;
-  return out;
+function toStorableMessage(m) {
+  if (!m || typeof m !== "object") return null;
+  const { image, imagePreview, ...rest } = m;
+  return rest;
 }
 
 function toHistory(messages) {
@@ -66,53 +68,63 @@ function toHistory(messages) {
 
 function pickEstimateToolResult(results) {
   if (!Array.isArray(results)) return null;
-  const match = results.find(
-    (r) =>
-      r?.tool === "estimates.create" ||
-      r?.tool === "estimates.draft" ||
-      r?.tool === "estimate_request" ||
-      r?.tool === "estimate"
+  const match = results.find((r) =>
+    r?.tool === "estimates.create" ||
+    r?.tool === "estimates.draft" ||
+    r?.tool === "estimate_request" ||
+    r?.tool === "estimate"
   );
   return match?.data ?? match?.result ?? null;
 }
 
 export default function AutoAIBubble({ vehicle = "", description = "", storageKey = "lbc-auto-ai-chat" }) {
-  const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState(() =>
-    loadStoredMessages(storageKey, [{ role: "assistant", content: "" }])
-  );
-  const [input, setInput] = useState("");
+  injectAiChatStyles();
+  const location = useLocation();
+  const [open, setOpen]       = useState(false);
+  const [messages, setMessages] = useState(() => loadStoredMessages(storageKey));
+  const [input, setInput]     = useState("");
   const [loading, setLoading] = useState(false);
   const [pendingImage, setPendingImage] = useState(null);
-  const [pinned, setPinned] = useState(false);
+  const [pinned, setPinned]   = useState(false);
   const [isDesktop, setIsDesktop] = useState(false);
   const [financialOpen, setFinancialOpen] = useState(false);
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [sheetHeight, setSheetHeight] = useState(0);
-  const [isNarrow, setIsNarrow] = useState(false);
-  const [launchHidden, setLaunchHidden] = useState(false);
-  const [aiBlocked, setAiBlocked] = useState(false);
-  const [retryPayload, setRetryPayload] = useState(null);
-  const [replyCount, setReplyCount] = useState(0);
-  const [lastAiError, setLastAiError] = useState(null);
-  const [sheetReady, setSheetReady] = useState(false);
-  const [savePhoto, setSavePhoto] = useState(null);
+  const [keyboardOpen, setKeyboardOpen]   = useState(false);
+  const [dialogOpen, setDialogOpen]       = useState(false);
+  const [sheetHeight, setSheetHeight]     = useState(0);
+  const [isNarrow, setIsNarrow]           = useState(false);
+  const [launchHidden, setLaunchHidden]   = useState(false);
+  const [aiBlocked, setAiBlocked]         = useState(false);
+  const [retryPayload, setRetryPayload]   = useState(null);
+  const [replyCount, setReplyCount]       = useState(0);
+  const [lastAiError, setLastAiError]     = useState(null);
+  const [sheetReady, setSheetReady]       = useState(false);
+  const [savePhoto, setSavePhoto]         = useState(null);
   const [draftEstimate, setDraftEstimate] = useState(null);
+  const detailMode = DETAIL_PATTERN.test(location.pathname);
+  const shellOpen = financialOpen || detailMode;
+  const [decisions, setDecisions] = useState({});
+  const [shop, setShop] = useState(null);
+  const [user, setUser] = useState(null);
+  const shopKeyRef = useRef("");
   const scrollRef = useRef(null);
   const launcherRef = useRef(null);
   const inputRef = useRef(null);
   const sheetRef = useRef(null);
   const rootRef = useRef(null);
   const openRef = useRef(open);
-  const location = useLocation();
+  const listRef = useRef(null);
+  const nearBottomRef = useRef(true);
+  const msgIdRef = useRef(0);
+  const requestSeqRef = useRef(0);
+  const animatedIdsRef = useRef(new Set());
+  const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
   const queryClient = useQueryClient();
   const [financialShellOpen] = useFinancialShellOpen();
   const dialog = useDialogOpen();
-  const keyboardInset = useKeyboardInset();
-  const requestIdRef = useRef(0);
-  const inflightRef = useRef(false);
-  const retryAttemptRef = useRef(0);
+  const keyboard = useKeyboardInset(open);
+  const bottomOffset = keyboard > 0 ? KBD_RESERVE : 0;
+  const returnFocusRef = useRef(null);
 
   useEffect(() => { openRef.current = open; }, [open]);
 
@@ -130,16 +142,14 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
   }, []);
 
   useEffect(() => {
-    // Hide the launcher while a detail-page financial shell or a dialog is open.
     const hidden = financialShellOpen || dialog;
     setLaunchHidden(hidden);
     setFinancialOpen(financialShellOpen);
     setDialogOpen(dialog);
   }, [financialShellOpen, dialog]);
 
-  useEffect(() => { setKeyboardOpen(keyboardInset > 0); }, [keyboardInset]);
+  useEffect(() => { setKeyboardOpen(keyboard > 0); }, [keyboard]);
 
-  // Mount only after the CSS is injected, so the first paint has the correct colors.
   useEffect(() => {
     injectAiChatStyles();
     setSheetReady(true);
@@ -154,8 +164,9 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
     return () => clearTimeout(t);
   }, [open]);
 
+  // Keep the sheet open while the keyboard is up, so the composer stays visible — the sheet is
+  // pinned to the bottom of the viewport and the messages area shrinks instead.
   useEffect(() => {
-    // Keep the sheet open while the keyboard is up, so the composer stays visible.
     if (!keyboardOpen || !sheetRef.current) return;
     const el = sheetRef.current;
     const update = () => setSheetHeight(el.getBoundingClientRect().height);
@@ -165,11 +176,16 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
     return () => ro.disconnect();
   }, [keyboardOpen]);
 
+  // Minimizing the chat finishes any in-progress reveal (no retype on reopen).
+  useEffect(() => {
+    if (!open) messages.forEach(m => m.id && animatedIdsRef.current.add(m.id));
+  }, [open, messages]);
+
   // Persist the thread so a navigation or reload does not lose the vehicle/customer context.
   useEffect(() => {
     try {
       const stored = messages.slice(-MAX_STORED_MESSAGES).map(toStorableMessage).filter(Boolean);
-      sessionStorage.setItem(storageKey, JSON.stringify(stored));
+      localStorage.setItem(storageKey, JSON.stringify(stored));
     } catch {}
   }, [messages, storageKey]);
 
@@ -199,17 +215,19 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
     setMessages((prev) => [...prev, assistantMsg]);
   };
 
-  const sendMessage = async (text, retryOf) => {
+  const sendMessage = async (text, retryOf = null) => {
     const q = (text ?? "").trim();
     if (!q && !pendingImage?.preview) return;
-    if (inflightRef.current) return;
-    inflightRef.current = true;
-    requestIdRef.current += 1;
-    const requestId = String(requestIdRef.current);
-    const userMsg = retryOf ?? { role: "user", content: q || "Please analyze this image.", image: pendingImage?.preview || null };
-    const history = retryOf ? messages : [...messages, userMsg];
-    if (!retryOf) {
-      setMessages(history);
+    if (loading) return;
+    const requestSeq = ++requestSeqRef.current;
+    const requestId = String(requestSeq);
+    let userMsg;
+    if (retryOf) {
+      userMsg = { ...retryOf };
+      setMessages((prev) => [...prev, userMsg]);
+    } else {
+      userMsg = { role: "user", content: q || "Please analyze this image.", image: pendingImage?.preview || null };
+      setMessages((prev) => [...prev, userMsg]);
       setInput("");
       setPendingImage(null);
     }
@@ -218,15 +236,25 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
     setRetryPayload(null);
     setLastAiError(null);
     try {
-      const res = await requestAiReply({
+      const payload = {
+        mode: "owner",
         page: location.pathname,
         vehicle,
         description,
+        shop_key: shopKeyRef.current || undefined,
+        read_only: false,
         request_id: requestId,
-        messages: toHistory(history),
-      });
+        messages: toHistory([...messages, userMsg]),
+      };
+      const res = await requestAiReply((name, p) => base44.functions.invoke(name, p), payload);
       const reply = typeof res?.reply === "string" ? res.reply : "";
-      setMessages((prev) => [...prev, { role: "assistant", content: reply }]);
+      const assistantMsg = { role: "assistant", content: reply, offerApt: res?.staff?.appointment_offer ?? null, estimateCapability: res?.staff?.confirmation?.capability ?? null, staff: res?.staff ?? null, retry: null };
+      if (res?.staff?.shop?.key && res.staff.shop.key !== shopKeyRef.current) {
+        shopKeyRef.current = res.staff.shop.key;
+        setShop(res.staff.shop);
+      }
+      if (res?.staff?.user) setUser(res.staff.user);
+      setMessages((prev) => [...prev, assistantMsg]);
       const toolResults = Array.isArray(res?.staff?.tool_results) ? res.staff.tool_results : [];
       const links = Array.isArray(res?.staff?.links) ? res.staff.links : [];
       const estimateData = pickEstimateToolResult(toolResults);
@@ -259,28 +287,26 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
       }
     } catch (e) {
       console.error("AI request failed", e);
-      setMessages((prev) => [...prev, { role: "assistant", content: "" }]);
+      const assistantMsg = { role: "assistant", content: "", retry: { payload: { page: location.pathname, vehicle, description, request_id: requestId, messages: toHistory([...messages, userMsg]) }, attempt: 0 } };
+      setMessages((prev) => [...prev, assistantMsg]);
       setLastAiError(e);
-      setRetryPayload({ page: location.pathname, vehicle, description, request_id: requestId, messages: toHistory(history) });
+      setRetryPayload({ page: location.pathname, vehicle, description, request_id: requestId, messages: toHistory([...messages, userMsg]) });
       if (e?.status === 403) setAiBlocked(true);
     } finally {
       setLoading(false);
-      inflightRef.current = false;
     }
   };
 
   const retryLast = async () => {
-    const attempt = retryAttemptRef.current + 1;
-    retryAttemptRef.current = attempt;
+    const attempt = (retryPayload?.attempt ?? 0) + 1;
     if (!retryPayload) return;
-    if (inflightRef.current) return;
-    inflightRef.current = true;
+    if (loading) return;
     const payload = retryPayload;
     setLoading(true);
     setRetryPayload(null);
     setLastAiError(null);
     try {
-      const res = await requestAiReply(payload);
+      const res = await requestAiReply((name, p) => base44.functions.invoke(name, p), payload);
       const reply = typeof res?.reply === "string" ? res.reply : "";
       setMessages((prev) => [...prev, { role: "assistant", content: reply }]);
       const toolResults = Array.isArray(res?.staff?.tool_results) ? res.staff.tool_results : [];
@@ -292,11 +318,10 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
       setReplyCount((c) => c + 1);
     } catch (e) {
       console.error("AI retry failed", e);
-      setRetryPayload(payload);
+      setRetryPayload({ ...payload, attempt });
       setLastAiError(e);
     } finally {
       setLoading(false);
-      inflightRef.current = false;
     }
   };
 
