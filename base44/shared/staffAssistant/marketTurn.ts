@@ -56,20 +56,20 @@ Return JSON: found; currency (exactly ${req.currency}; convert if a source uses 
 const money = (n: number, cur: string) => `${SYM[cur] || ''}${Math.round(n).toLocaleString('en-US')}`;
 const range = ([a, b]: number[], cur: string) => `${money(a, cur)} - ${money(b, cur)} ${cur}`;
 // Market pricing for the SAME chat thread. Returns a labelled section to append
-// to the shop price reply, or null when there is nothing reliable to show —
-// a null section leaves the shop price reply untouched, so a failed or
-// unanswerable market lookup never blocks or rewrites a shop price answer.
+// to the shop price reply, or a section asking for the details still missing;
+// a null result is only for a failed or unanswerable market lookup, so it
+// never blocks or rewrites a shop price answer.
 // `context` is the vehicle, customer, job and phone the handler already
 // resolved from earlier messages in this thread, so follow-ups keep them.
 export async function marketPricingSection(llm: any, messages: any[], context: any = {}) {
   const req: any = parseMarketRequest(messages);
   const contextVehicle = typeof context.vehicle === 'string' && context.vehicle ? parseVehicle(context.vehicle) : null;
-  const contextJob = typeof context.job === 'string' && context.job ? parseJob(context.job, true) : null;
-  const vehicle = req.vehicle.used ? req.vehicle : (contextVehicle?.used ? contextVehicle : req.vehicle);
-  const job = req.job.complete ? req.job : (contextJob?.complete || contextJob?.name ? contextJob : req.job);
-  const merged = { ...req, vehicle, job };
-  const questions = marketQuestions(merged);
-  if (questions.length) return null;
+  const contextJob = typeof context.job === 'string' && context.job ? parseJob(context.job) : null;
+  const vehicle = contextVehicle?.used ? contextVehicle : req.vehicle;
+  const job = contextJob?.complete || contextJob?.name ? contextJob : req.job;
+  const merged = { ...req, vehicle, job, location: req.location || context.shopLocation || 'Ottawa, ON', currency: req.currency || context.currency || 'CAD', scope: req.scope || 'parts_and_labor' };
+  const questions = [...marketQuestions(merged), ...(merged.job?.needsSide ? ['Which side - left, right, or both?'] : [])];
+  if (questions.length) return { section: `Market Pricing (Online Research) - Before I can check market pricing, I need: ${questions.join(' ')}`, staff: { marketQuestions: questions } };
   const vehicleLabel = [merged.vehicle.label, merged.trim !== 'Not Specified' && merged.trim !== merged.vehicle.engine ? merged.trim : ''].filter(Boolean).join(' ');
   const side = merged.job.sides?.length ? ` (${title(merged.job.sides.join(' '))})` : '';
   const jobLabel = `${merged.job.label}${side}`;
