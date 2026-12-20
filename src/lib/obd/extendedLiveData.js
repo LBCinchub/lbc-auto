@@ -150,10 +150,10 @@ export function formatReading(value, unit) {
 export function validateExtendedValue(key, value, rawText, supportedPids) {
   if (typeof rawText === 'string' && rawText.trim() !== '') {
     if (isAdapterErrorResponse(rawText)) {
-      return { valid: false, reason: `Adapter error for ${key}: ${rawText.trim()}` };
+      return { ok: false, reason: `Adapter error for ${key}: ${rawText.trim()}` };
     }
     if (!isValidObdFrame(rawText)) {
-      return { valid: false, reason: `Garbled frame for ${key}: ${rawText.trim()}` };
+      return { ok: false, reason: `Garbled frame for ${key}: ${rawText.trim()}` };
     }
   }
   return validateLiveValue(key, value, supportedPids);
