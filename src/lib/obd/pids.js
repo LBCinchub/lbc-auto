@@ -84,10 +84,7 @@ export function isLikelyHybrid(vehicle) {
 // Extended scanner PIDs (Dec 2026, PR #4 follow-up): Bank 2 fuel trims and
 // O2 sensors, EGR commanded/error, EVAP purge and engine oil temperature.
 // Appended here so the existing LIVE_PIDS list is untouched. LIVE_PIDS is
-// a mutable array, so the live-data poller and PID_BY_KEY pick these up.
-// Oil temperature is PID 015C, which EV_PIDS already uses for the hybrid
-// system status — LiveDataMode therefore does not poll oil_temp on
-// EV/hybrid vehicles (see LiveDataMode activePids).
+
 LIVE_PIDS.push(
   { pid: '0108', key: 'stft_b2', name: 'Short Term Fuel Trim Bank 2', unit: '%', min: -100, max: 100, formula: (a) => +(((a - 128) * 100) / 128).toFixed(1) },
   { pid: '0109', key: 'ltft_b2', name: 'Long Term Fuel Trim Bank 2', unit: '%', min: -100, max: 100, formula: (a) => +(((a - 128) * 100) / 128).toFixed(1) },
@@ -98,9 +95,7 @@ LIVE_PIDS.push(
   { pid: '012E', key: 'evap_purge', name: 'EVAP Purge', unit: '%', min: 0, max: 100, formula: (a) => Math.round((a * 100) / 255) },
   { pid: '015C', key: 'oil_temp', name: 'Engine Oil Temperature', unit: '°C', min: -40, max: 180, warn: 140, crit: 160, formula: (a) => a - 40 },
 );
-for (const pid of LIVE_PIDS) {
-  PID_BY_KEY[pid.pid] = pid;
-}
+
 // Extended alerts (Dec 2026, PR #4 follow-up): part-replacement
 // recommendations for the new readings — battery/charging, oil
 // temperature, EGR and oxygen sensors / fuel trims. checkAlerts is extended
