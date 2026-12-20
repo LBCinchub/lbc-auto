@@ -250,3 +250,15 @@ export function isValidVin(vin) {
   if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(cleaned)) return false;
   return new Set(cleaned).size > 1;
 }
+// Plausible ranges for the extended PIDs added in Dec 2026 (PR #4
+// follow-up). PLAUSIBLE_RANGES is a plain object, so the new entries are
+// added here; validateLiveValue/validateLiveData then treat the new
+// readings exactly like the existing ones.
+PLAUSIBLE_RANGES.stft_b2 = { min: -100, max: 100 };
+PLAUSIBLE_RANGES.ltft_b2 = { min: -100, max: 100 };
+PLAUSIBLE_RANGES.o2_b2s1 = { min: 0, max: 1.275 };
+PLAUSIBLE_RANGES.o2_b2s2 = { min: 0, max: 1.275 };
+PLAUSIBLE_RANGES.egr_commanded = { min: 0, max: 100 };
+PLAUSIBLE_RANGES.egr_error = { min: -100, max: 100 };
+PLAUSIBLE_RANGES.evap_purge = { min: 0, max: 100 };
+PLAUSIBLE_RANGES.oil_temp = { min: -40, max: 180 };
