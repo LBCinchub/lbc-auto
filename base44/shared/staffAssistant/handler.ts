@@ -15,15 +15,39 @@ import { marketTurn } from './marketTurn.ts';
 import { isChip } from './customerMatch.ts';
 import { routePrice, priceTurn } from './priceTurn.ts';
 
-// Invoice/history reads run only when the latest message asks about documents, money or past work.
-// A follow-up repair question ("do the rotors need replacing?") must not re-fetch an invoice that
-// merely appeared earlier in the chat: those calls are dropped and the turn becomes general advice.
+// Invoice/history reads run when the latest message asks about documents, money or past work, or
+// A follow-up that refers to a vehicle/customer established earlier in the thread ("that vehicle",
+// "it", "the rotors", "again") re-fetches the records for that vehicle/customer instead.
 const HISTORY_TOOLS = new Set(['invoices.get', 'invoices.list', 'customers.balance', 'vehicles.history', 'reports.summary']);
 const RECORD_ASK = /\b(inv|est|ro)-[a-z0-9]|\b(invoices?|bills?|balances?|owe[sd]?|owing|unpaid|overdue|outstanding|due|receivables?|accounts?|statements?|spen[dt]|paid|pay(ment)?s?|charged?|history|records?|service[ds]?|visits?|last\s+time|previous(ly)?|before|totals?|revenue|money|summar(y|ies|i[sz]e)|reports?|collected|sales|made|earn(ed|ings)?|expenses?|this\s+(month|week|year|one|doc(ument)?)|today|yesterday|done\s+on|work\s+done|mileage|details?|lines?|items?)\b/i;
 
 // An explicit "create/make an estimate" must never fall through to general advice (which has no
 // shop records and would wrongly say there is no data).
 const ESTIMATE_ASK = /\b(create|make|write|build|prepare|start)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(estimate|quote)\b/i;
+
+// The vehicle/customer context carried across turns: the phone chip, the vehicle
+// (year + make + model), a document reference and the job/part named anywhere in the
+// last messages, so a follow-up that says "that vehicle", "it" or "again" still resolves
+// to the same records instead of starting over.
+const VEHICLE_DESCRIPTOR = /\b(?:19|20)\d{2}\s+[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z][A-Za-z0-9-]*){0,2}/;
+const DOCUMENT_REF = /\b(?:inv|ro|est|quote)-?[a-z0-9]{2,}\b/i;
+const FOLLOW_UP_REF = /\b(?:that|this|it|its|same|those|these)\b|\bagain\b|\b(?:the|those)\s+(?:rotors?|brakes?|pads?|discs?|calipers?|control\s+arms?|tires?|tyres?|belts?|batter(?:y|ies)|alternator|starter|shocks?|struts?|exhaust|radiator|engine|transmission)\b/i;
+const REPAIR_QUESTION = /\b(?:what|how|when|why|did|does|do|was|were|is|are|can|should|would)\b[^?.]{0,80}\b(?:rotor|brake|pad|disc|caliper|control\s+arm|tire|tyre|belt|batter(?:y|ies)|alternator|starter|shock|strut|exhaust|radiator|engine|transmission|oil|leak|noise|vibrat|grind|squeak|smell|warning|light|diagnos|repair|replace|fix|service|inspect|check)\b/i;
+const JOB_PHRASE = /\b(?:control\s+arms?|brakes?(?:\s+all\s+around)?|front\s+brake\s+pads?(?:\s+and\s+rotors?)?|rotors?|brake\s+pads?|tires?|oil\s+change|timing\s+belt|serpentine\s+belt|batter(?:y|ies)|alternator|starter|shocks?|struts?|wheel\s+alignment|exhaust|radiator|water\s+pump|spark\s+plugs?|air\s+filter|cabin\s+filter|transmission\s+(?:service|fluid)|wheel\s+bearings?)\b/i;
+
+export function resolveFollowUpContext(messages: any[]) {
+  const all = sanitize(messages);
+  const latest = (all.at(-1)?.content || '').toString();
+  const prior = all.slice(0, -1);
+  const priorText = prior.map((m: any) => m.content).join('\n');
+  const phone = prior.map((m: any) => isChip(m.content)).find(Boolean) || isChip(latest) || '';
+  const vehicle = (priorText.match(VEHICLE_DESCRIPTOR) || [''])[0].trim();
+  const document = (priorText.match(DOCUMENT_REF) || [''])[0].trim();
+  const job = ((priorText + '\n' + latest).match(JOB_PHRASE) || [''])[0].trim();
+  const hasRecordContext = Boolean(vehicle || document || phone || /\b(?:history|invoice|invoices|estimate|repair\s+order|customer)\b/i.test(priorText));
+  const isFollowUp = FOLLOW_UP_REF.test(latest) || REPAIR_QUESTION.test(latest);
+  return { phone, vehicle, document, job, hasRecordContext, isFollowUp };
+}
 
 const RATE_PER_MIN = 20;
 const safePath = (p: any) => (typeof p === 'string' && /^\/[A-Za-z0-9/_-]{0,80}$/.test(p) ? p : '');
@@ -137,16 +161,44 @@ async function staffTurn({ userDb, svc, llm, webLlm, body, scope, now = Date.now
   // Without a shop timezone, "today" is unknown: never let the planner assume the UTC date.
   const today = scope.timezoneVerified ? ctx.today : 'unknown (shop timezone not set; use only dates the staff wrote, leave from/to empty otherwise)';
   const plan = await planTools(llm, { messages, today, pagePath: safePath(body.page), role: scope.role });
+  // Context established earlier in the thread, carried into this turn.
+  const followUpContext = resolveFollowUpContext(messages);
   if (plan.unsupported) { await audit([]); return { reply: UNSUPPORTED[plan.unsupported], staff: { tool_results: [{ label: 'Not Available From Chat', status: 'unsupported' }] } }; }
   // ...nor be answered with a read-only lookup: keep the customer the planner looked up.
   if (ESTIMATE_ASK.test(ctx.latestUser) && !plan.unsupported && !plan.calls.some((c: any) => c.cap.kind !== 'read') && CAPABILITIES['estimates.create']) {
-    const customer = plan.calls.map((c: any) => c.args?.customer || c.args?.query).find(Boolean);
-    plan.calls = [{ cap: CAPABILITIES['estimates.create'], args: customer ? { customer } : {}, errors: [] }];
+    // Carry the estimate context across turns: the customer (phone chip or name), the
+    // vehicle, the job and the lines may have been established in earlier messages, not
+    // the latest one, so an estimate follow-up ("make the estimate for that") keeps them.
+    const customer = plan.calls.map((c: any) => c.args?.customer || c.args?.query).find(Boolean) || followUpContext.phone || '';
+    const vehicle = plan.calls.map((c: any) => c.args?.vehicle).find(Boolean) || followUpContext.vehicle || '';
+    const job = plan.calls.map((c: any) => c.args?.job).find(Boolean) || followUpContext.job || '';
+    const lines = plan.calls.map((c: any) => c.args?.lines).find((x: any) => Array.isArray(x) && x.length) || (followUpContext.job ? [{ type: 'part', name: followUpContext.job }] : []);
+    const estimateArgs: Record<string, unknown> = {};
+    if (customer) estimateArgs.customer = customer;
+    if (vehicle) estimateArgs.vehicle = vehicle;
+    if (job) estimateArgs.job = job;
+    if (lines.length) estimateArgs.lines = lines;
+    plan.calls = [{ cap: CAPABILITIES['estimates.create'], args: estimateArgs, errors: [] }];
   }
-  if (!plan.calls.some((c: any) => c.cap.kind !== 'read') && !RECORD_ASK.test(ctx.latestUser)) {
+  // A follow-up that refers to a vehicle/customer established earlier in the thread
+  // keeps its history lookups, re-run for the resolved vehicle/customer. Only a
+  // follow-up with no earlier record context drops them.
+  const followUpKeepsHistory = followUpContext.hasRecordContext && followUpContext.isFollowUp;
+  if (!plan.calls.some((c: any) => c.cap.kind !== 'read') && !RECORD_ASK.test(ctx.latestUser) && !followUpKeepsHistory) {
     const kept = plan.calls.filter((c: any) => !HISTORY_TOOLS.has(c.cap.name));
     if (kept.length < plan.calls.length && !kept.length) return null;
     plan.calls = kept;
+  }
+  if (followUpKeepsHistory) {
+    plan.calls = plan.calls.map((c: any) => {
+      if (!HISTORY_TOOLS.has(c.cap.name) || !c.args || typeof c.args !== 'object') return c;
+      if (c.cap.name !== 'vehicles.history' && c.cap.name !== 'invoices.list') return c;
+      const query = typeof c.args.query === 'string' ? c.args.query.trim().toLowerCase() : '';
+      if (!query || ['it', 'that', 'that vehicle', 'the vehicle', 'this vehicle'].includes(query)) {
+        return { ...c, args: { ...c.args, query: followUpContext.vehicle || followUpContext.document || followUpContext.phone || c.args.query } };
+      }
+      return c;
+    });
   }
   if (!plan.calls.length) {
     if (!plan.dropped.length) return null;

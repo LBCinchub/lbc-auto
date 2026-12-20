@@ -27,9 +27,33 @@ import { requestAiReply } from "@/lib/aiChatRequest";
 // Detail pages with a sticky bottom financial action bar — lift the widget above it.
 const DETAIL_PATTERN = /\/(EstimateDetail|RepairOrderDetail|InvoiceDetail)/i;
 
+// Chat history is kept in this browser so a page reload does not wipe the conversation.
+// The key is a fixed default (a storageKey prop may override it). This file does not read
+// shop identifiers, so per-shop keying is a job for the recommended follow-up — a Base44
+// session store — not for this widget. The stored conversation follows the on-screen one,
+// including the shop-switch drop. Photo data is never stored; only the file URI is kept.
+const MAX_STORED_MESSAGES = 50;
+function loadStoredMessages(key) {
+  try {
+    const saved = localStorage.getItem(key);
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+      .map((m) => ({ ...m, animate: false }));
+  } catch {
+    return [];
+  }
+}
+function toStorableMessage(m) {
+  const { image, imagePreview, ...rest } = m || {};
+  return rest;
+}
+
 // One shared LBC Auto AI widget (rendered once by the app layout). Minimizing keeps the conversation
 // and the unsent draft: all chat state lives here, only the panel unmounts.
-export default function AutoAIBubble({ vehicle = "", description = "" }) {
+export default function AutoAIBubble({ vehicle = "", description = "", storageKey = "lbc-auto-ai-chat" }) {
   injectAiChatStyles();
   const location = useLocation();
   // On financial detail pages, lift the widget above the sticky action bar.
@@ -42,7 +66,7 @@ export default function AutoAIBubble({ vehicle = "", description = "" }) {
   const [open, setOpen]       = useState(false);
   const keyboard = useKeyboardInset(open); // mobile keyboard: keep the composer above it
   const bottomOffset = `calc(${keyboard ? keyboard + 8 : (detailMode || shellOpen || dialogOpen ? 92 : 20)}px + env(safe-area-inset-bottom, 0px))`;
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => loadStoredMessages(storageKey));
   const [input, setInput]     = useState("");
   const [marketMode, setMarketMode] = useState(false); // explicit Online Market Price Range mode
   const [loading, setLoading] = useState(false);
@@ -62,6 +86,19 @@ export default function AutoAIBubble({ vehicle = "", description = "" }) {
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
 
+  // New message ids must not collide with restored ones (decisions are keyed by id).
+  useEffect(() => {
+    loadStoredMessages(storageKey).forEach((m) => {
+      const n = typeof m.id === "string" ? Number(m.id.replace(/^a/, "")) : NaN;
+      if (Number.isFinite(n) && n > msgIdRef.current) msgIdRef.current = n;
+    });
+  }, [storageKey]);
+  // Keep the stored conversation in step with the one on screen (photos excluded).
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(messages.slice(-MAX_STORED_MESSAGES).map(toStorableMessage)));
+    } catch {}
+  }, [messages, storageKey]);
   useEffect(() => {
     base44.auth.me().then(setUser).catch(() => {});
   }, []);
@@ -206,11 +243,11 @@ export default function AutoAIBubble({ vehicle = "", description = "" }) {
 
       {/* ── Chat Panel (opens above the button) ── */}
       {/* FocusScope pauses any open dialog's focus trap while chat is open. Closing the chat puts
-          the cursor back where it was (e.g. a line item field) WITHOUT selecting that field's text,
-          so the next keys typed continue the field instead of replacing it. */}
+                    the cursor back where it was (e.g. a line item field) WITHOUT selecting that field's text,
+        so the next keys typed continue the field instead of replacing it. */}
       {open && (
         <FocusScope asChild loop={false} trapped={false}
-          onMountAutoFocus={(e) => { e.preventDefault(); returnFocusRef.current = document.activeElement; inputRef.current?.focus({ preventScroll: true }); }}
+            onMountAutoFocus={(e) => { e.preventDefault(); returnFocusRef.current = document.activeElement; inputRef.current?.focus({ preventScroll: true }); }}
           onUnmountAutoFocus={(e) => { e.preventDefault(); returnFocusRef.current?.focus?.({ preventScroll: true }); }}>
         <div className="lbc-ai-panel" role="dialog" aria-label="LBC Auto AI Chat" aria-modal="false"
           onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); } }}>
@@ -276,7 +313,7 @@ export default function AutoAIBubble({ vehicle = "", description = "" }) {
                 position:"absolute", top:4, left:70, width:28, height:28, borderRadius:"50%", border:"1px solid #ff4444",
                 background:"#330000", color:"#ff6666", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", padding:0,
               }}>
-                <X style={{ width:14, height:14 }} />
+              <X style={{ width:14, height:14 }} />
               </button>
             </div>
           )}
