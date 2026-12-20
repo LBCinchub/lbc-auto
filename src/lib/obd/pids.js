@@ -81,3 +81,23 @@ export function isLikelyHybrid(vehicle) {
   const hybridModels = ['prius', ' rav4 hybrid', ' camry hybrid', ' accord hybrid', ' highlander hybrid', ' ioniq', ' niro', ' prime'];
   return hybridModels.some(m => desc.includes(m));
 }
+// Extended scanner PIDs (Dec 2026, PR #4 follow-up): Bank 2 fuel trims and
+// O2 sensors, EGR commanded/error, EVAP purge and engine oil temperature.
+// Appended here so the existing LIVE_PIDS list is untouched. LIVE_PIDS is
+// a mutable array, so the live-data poller and PID_BY_KEY pick these up.
+// Oil temperature is PID 015C, which EV_PIDS already uses for the hybrid
+// system status — LiveDataMode therefore does not poll oil_temp on
+// EV/hybrid vehicles (see LiveDataMode activePids).
+LIVE_PIDS.push(
+  { pid: '0108', key: 'stft_b2', name: 'Short Term Fuel Trim Bank 2', unit: '%', min: -100, max: 100, formula: (a) => +(((a - 128) * 100) / 128).toFixed(1) },
+  { pid: '0109', key: 'ltft_b2', name: 'Long Term Fuel Trim Bank 2', unit: '%', min: -100, max: 100, formula: (a) => +(((a - 128) * 100) / 128).toFixed(1) },
+  { pid: '0116', key: 'o2_b2s1', name: 'O2 Sensor Bank 2 Sensor 1', unit: 'V', min: 0, max: 1.275, warn: 0.9, crit: 1.1, formula: (a) => +(a * 0.005).toFixed(3) },
+  { pid: '0117', key: 'o2_b2s2', name: 'O2 Sensor Bank 2 Sensor 2', unit: 'V', min: 0, max: 1.275, warn: 0.9, crit: 1.1, formula: (a) => +(a * 0.005).toFixed(3) },
+  { pid: '012C', key: 'egr_commanded', name: 'EGR Commanded', unit: '%', min: 0, max: 100, formula: (a) => Math.round((a * 100) / 255) },
+  { pid: '012D', key: 'egr_error', name: 'EGR Error', unit: '%', min: -100, max: 100, warn: 30, crit: 50, warnLow: -30, critLow: -50, formula: (a) => +(((a * 100) / 127.5) - 100).toFixed(1) },
+  { pid: '012E', key: 'evap_purge', name: 'EVAP Purge', unit: '%', min: 0, max: 100, formula: (a) => Math.round((a * 100) / 255) },
+  { pid: '015C', key: 'oil_temp', name: 'Engine Oil Temperature', unit: '°C', min: -40, max: 180, warn: 140, crit: 160, formula: (a) => a - 40 },
+);
+for (const pid of LIVE_PIDS) {
+  PID_BY_KEY[pid.pid] = pid;
+}
