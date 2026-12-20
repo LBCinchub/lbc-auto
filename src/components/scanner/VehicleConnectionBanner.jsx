@@ -1,6 +1,11 @@
-import React from "react";
-import { Car, Bluetooth, WifiOff, X, ChevronRight } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { Car, Bluetooth, WifiOff, X, ChevronRight, Loader2, RotateCcw } from "lucide-react";
 
+// Connection banner for the AI Scanner. The CONNECT button must always show
+// what is happening: connecting, connected, or failed with the reason. A
+// failed connection used to clear its reason after a few seconds, so the
+// technician was left guessing; the last failure reason is now kept until
+// the next connect attempt or a successful connection.
 export default function VehicleConnectionBanner({
   selectedVehicle,
   connState,
@@ -14,92 +19,117 @@ export default function VehicleConnectionBanner({
   connError,
 }) {
   const vehicleDesc = selectedVehicle
-    ? `${selectedVehicle.year || ""} ${selectedVehicle.make || ""} ${selectedVehicle.model || ""} ${selectedVehicle.engine_type || ""}`.trim()
+    ? `${selectedVehicle.year || ""} ${selectedVehicle.make || ""} ${selectedVehicle.model || ""}`.trim()
     : "No vehicle selected";
 
   const connected = connState === "connected";
+  const displayVin = vin || selectedVehicle?.vin || "";
+
+  // Keep the last connection failure reason visible. It is cleared only by
+  // a new connect attempt or a successful connection, never by a timer.
+  const [lastError, setLastError] = useState(null);
+  useEffect(() => {
+    if (connError) setLastError(connError);
+    if (connState === "connected" || connState === "connecting") setLastError(null);
+  }, [connError, connState]);
+  const shownError = connState !== "connected" && connState !== "connecting" ? connError || lastError : null;
 
   return (
-    <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
-      <div className="grid md:grid-cols-2 divide-x divide-gray-800">
+    <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
+      <div className="grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-gray-800">
         {/* VEHICLE */}
         <div className="p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center shrink-0">
-            <Car className="w-5 h-5 text-sky-400" />
+          <div className="w-10 h-10 rounded-lg bg-gray-800 flex items-center justify-center shrink-0">
+            <Car className="w-5 h-5 text-emerald-400" />
           </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-[10px] text-gray-500 uppercase tracking-wider font-semibold">Vehicle</p>
-            <p className="text-sm text-white font-semibold truncate">{vehicleDesc}</p>
-            <p className="text-xs text-gray-500 font-mono truncate">
-              {vin || selectedVehicle?.vin || `VIN: ${selectedVehicle?.vin || "—"}`}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-bold text-white truncate">{vehicleDesc}</p>
+              <span className="text-[11px] text-gray-400 shrink-0">
+                {selectedVehicle?.license_plate || selectedVehicle?.license || ""}
+              </span>
+            </div>
+            <p className="text-[11px] text-gray-500 mt-0.5">
+              {selectedVehicle?.odometer != null
+                ? `${Number(selectedVehicle.odometer).toLocaleString()} km`
+                : "—"}
             </p>
+            {displayVin ? (
+              <p className="text-[11px] text-gray-500 mt-0.5">VIN: {displayVin}</p>
+            ) : connected ? (
+              <p className="text-[11px] text-amber-400/80 mt-0.5">VIN: not available</p>
+            ) : null}
           </div>
           <button
             onClick={onVehicleChange}
-            className="text-xs text-sky-400 hover:text-sky-300 font-semibold whitespace-nowrap flex items-center gap-1 px-2 py-1 rounded hover:bg-sky-500/10"
+            className="shrink-0 flex items-center gap-1 text-[11px] font-medium text-white bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-full px-2.5 py-1.5 transition-colors"
           >
-            CHANGE <ChevronRight className="w-3 h-3" />
+            Change <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* CONNECTION */}
+        {/* ADAPTER */}
         <div className="p-4 flex items-center gap-3">
-          <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 border ${
-            connected
-              ? "bg-emerald-500/10 border-emerald-500/20"
-              : connState === "error"
-              ? "bg-red-500/10 border-red-500/20"
-              : "bg-gray-800 border-gray-700"
-          }`}>
-            {connected ? (
-              <Bluetooth className="w-5 h-5 text-emerald-400" />
-            ) : connState === "error" ? (
-              <Bluetooth className="w-5 h-5 text-red-400" />
-            ) : (
-              <WifiOff className="w-5 h-5 text-gray-500" />
-            )}
+          <div className="w-10 h-10 rounded-lg bg-gray-800 flex items-center justify-center shrink-0">
+            <Bluetooth className="w-5 h-5 text-blue-400" />
           </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-[10px] text-gray-500 uppercase tracking-wider font-semibold">BLE Connection</p>
-            {connected ? (
-              <>
-                <p className="text-sm text-white font-semibold truncate flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  {adapterName || "OBD2 Adapter"}
-                </p>
-                <p className="text-xs text-gray-500 font-mono truncate">
-                  {protocol ? `Protocol: ${protocol}` : "Connected"}{voltage ? ` · ${voltage}` : ""}
-                </p>
-              </>
-            ) : (
-              <>
-                <p className={`text-sm font-semibold ${connState === "error" ? "text-red-400" : "text-gray-400"}`}>
-                  {connState === "connecting" ? "Connecting..." : connState === "error" ? "Connection Failed" : "Disconnected"}
-                </p>
-                {connState === "error" && connError && (
-                  <p className="text-xs text-red-400/80 mt-0.5 leading-tight">{connError}</p>
-                )}
-              </>
-            )}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-bold text-white truncate">{adapterName || "OBD Adapter"}</p>
+              {connState === "connected" ? (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-400 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Connected
+                </span>
+              ) : connState === "connecting" ? (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-amber-400 shrink-0">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Connecting...
+                </span>
+              ) : connState === "error" ? (
+                <span className="text-[11px] font-medium text-red-400 shrink-0">Connection failed</span>
+              ) : (
+                <span className="text-[11px] text-gray-500 shrink-0">Not connected</span>
+              )}
+            </div>
+            <p className="text-[11px] text-gray-500 mt-0.5">
+              Protocol: {protocol || "Not detected"} · {voltage ? `${voltage.toFixed(1)} V` : "—"}
+            </p>
           </div>
           {connected ? (
             <button
               onClick={onDisconnect}
-              className="text-xs text-red-400 hover:text-red-300 font-semibold flex items-center gap-1 px-2 py-1 rounded hover:bg-red-500/10"
+              className="shrink-0 flex items-center gap-1.5 text-[11px] font-medium text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 rounded-full px-3 py-1.5 transition-colors"
             >
-              <X className="w-3.5 h-3.5" /> DISCONNECT
+              <WifiOff className="w-3.5 h-3.5" /> Disconnect
             </button>
           ) : (
             <button
               onClick={onConnect}
               disabled={connState === "connecting"}
-              className="text-xs text-emerald-400 hover:text-emerald-300 font-semibold px-3 py-1.5 rounded border border-emerald-500/30 hover:bg-emerald-500/10 disabled:opacity-50"
+              className="shrink-0 flex items-center gap-1.5 text-[11px] font-medium text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-full px-3 py-1.5 transition-colors"
             >
-              {connState === "connecting" ? "..." : "CONNECT"}
+              {connState === "connecting" ? (
+                <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Connecting...</>
+              ) : (
+                <><Bluetooth className="w-3.5 h-3.5" /> Connect</>
+              )}
             </button>
           )}
         </div>
       </div>
+      {shownError ? (
+        <div className="px-4 py-2.5 bg-red-500/10 border-t border-red-500/20 flex items-start gap-2">
+          <X className="w-4 h-4 text-red-400 mt-0.5 shrink-0" />
+          <p className="flex-1 text-xs text-red-300">{shownError}</p>
+          <button
+            onClick={onConnect}
+            disabled={connState === "connecting"}
+            className="flex shrink-0 items-center gap-1 rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-200 hover:bg-red-500/20 disabled:opacity-60"
+          >
+            <RotateCcw className="h-3 w-3" /> Try again
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

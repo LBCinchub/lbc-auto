@@ -4,6 +4,8 @@ name: CI
 # adds node:test coverage for the OBD live-data validation, so a bad
 # reading can never silently reach the screen again without a test failing.
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -15,22 +17,22 @@ jobs:
       - name: Check out the pull request
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci
 
       # The full suite (npm test) cannot run under plain Node yet: several
       # pre-existing test files import TypeScript modules directly, which
       # plain node cannot load. That predates this PR and is follow-up work
       # (a TypeScript-capable test runner). Until then CI runs the scanner
       # tests, which are the ones this PR adds, plus the production build.
-      # The scanner test file itself arrives with PR #4, which is not merged
-      # yet, so this step runs it only when the file is present on the branch.
+      # The scanner test file itself arrives with PR #4, which is now merged,
+      # so this step runs it only when the file is present on the branch.
       - name: Run scanner tests
         run: |
           if [ -f tests/validateLiveData.test.mjs ]; then
