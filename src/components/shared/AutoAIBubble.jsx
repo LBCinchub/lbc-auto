@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { shouldAnimate } from "@/lib/typewriter";
 import { X, Pin } from "lucide-react";
 import { base44 } from "@/api/base44Client";
-import SavePhotoToProfile from "@/components/photo/SavePhotoToProfile";
+import SavePhotoToProfile from "@/components/photos/SavePhotoToProfile";
 import AiMessageBody from "@/components/shared/AiMessageBody";
 import StaffEstimateResult from "@/components/shared/StaffEstimateResult";
 import AiOverlayLayer from "@/components/shared/AiOverlayLayer";
@@ -19,11 +19,11 @@ import AiChatHeader from "@/components/staff-ai/AiChatHeader";
 import AiComposer from "@/components/staff-ai/AiComposer";
 import AiEmptyState from "@/components/staff-ai/AiEmptyState";
 import AiAppointmentOffer from "@/components/staff-ai/AiAppointmentOffer";
-import { BotOrb } from "@/components/staff-ai/BotOrb";
+import { BotOrb } from "@/components/staff-ai/BotAvatar";
 import { injectAiChatStyles } from "@/components/staff-ai/aiChatStyles";
 import { requestAiReply } from "@/lib/aiChatRequest";
 
-// Detail pages with a sticky bottom financial action bar: the bubble must clear it.
+// Detail pages with a sticky bottom financial action bar — lift the widget above it.
 const DETAIL_PATTERN = /\/(EstimateDetail|RepairOrderDetail|InvoiceDetail)/i;
 const DETAIL_BOTTOM = 108;
 // One fixed height so a 1px mismatch cannot flip the scroll into the composer.
@@ -33,21 +33,22 @@ const KBD_RESERVE = 36;
 const HISTORY_WINDOW = 6;
 // Open on a user tap, not on a hover or on focus.
 const LAUNCHER_ONLY = true;
+// Chat history is kept in this browser so a page reload does not wipe the conversation.
+// The key is a fixed default (a storageKey prop may override it). This file does not read
+// shop identifiers, so per-shop keying is a job for the recommended follow-up — a Base44
+// session store — not for this widget. The stored conversation follows the on-screen one,
+// including the shop-switch drop. Photo data is never stored; only the file URI is kept.
 const MAX_STORED_MESSAGES = 50;
 
-// Chat history is restored from localStorage after a navigation or reload — images are stored as
-// thumbnails so a photo never breaks the storage quota.
 function loadStoredMessages(key) {
   try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const saved = localStorage.getItem(key);
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter((m) => m && typeof m.content === "string")
-      .filter((m) => m.role === "user" || m.role === "assistant")
-      .map((m) => ({ ...m, animate: false }))
-      .slice(-MAX_STORED_MESSAGES);
+      .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+      .map((m) => ({ ...m, animate: false }));
   } catch {
     return [];
   }
@@ -55,7 +56,7 @@ function loadStoredMessages(key) {
 
 function toStorableMessage(m) {
   if (!m || typeof m !== "object") return null;
-  const { image, imagePreview, ...rest } = m;
+  const { image, imagePreview, ...rest } = m || {};
   return rest;
 }
 
@@ -68,374 +69,289 @@ function toHistory(messages) {
 
 function pickEstimateToolResult(results) {
   if (!Array.isArray(results)) return null;
-  const match = results.find((r) =>
-    r?.tool === "estimates.create" ||
-    r?.tool === "estimates.draft" ||
-    r?.tool === "estimate_request" ||
-    r?.tool === "estimate"
+  const match = results.find(
+    (r) =>
+      r?.tool === "estimates.create" ||
+      r?.tool === "estimates.draft" ||
+      r?.tool === "estimate_request" ||
+      r?.tool === "estimate"
   );
   return match?.data ?? match?.result ?? null;
 }
 
+// One shared LBC Auto AI widget (rendered once by the app layout). Minimizing keeps the conversation and the unsent draft: all chat state lives here, only the panel unmounts.
 export default function AutoAIBubble({ vehicle = "", description = "", storageKey = "lbc-auto-ai-chat" }) {
   injectAiChatStyles();
   const location = useLocation();
+  // On financial detail pages, lift the widget above the sticky action bar.
+  const detailMode = DETAIL_PATTERN.test(location.pathname) || new URLSearchParams(location.search).has("doc");
+  // Also lift above the financial editor's bottom action bar while it is open.
+  const shellOpen = useFinancialShellOpen();
+  const dialogOpen = useDialogOpen();
+  const returnFocusRef = useRef(null); // where the cursor was before the chat opened
   const [open, setOpen]       = useState(false);
+  const keyboard = useKeyboardInset(open); // mobile keyboard: keep the composer above it
+  const bottomOffset = `calc(${keyboard ? keyboard + 8 : (detailMode || shellOpen || dialogOpen ? 92 : 20)}px + env(safe-area-inset-bottom, 0px))`;
   const [messages, setMessages] = useState(() => loadStoredMessages(storageKey));
   const [input, setInput]     = useState("");
   const [loading, setLoading] = useState(false);
-  const [pendingImage, setPendingImage] = useState(null);
-  const [pinned, setPinned]   = useState(false);
-  const [isDesktop, setIsDesktop] = useState(false);
-  const [financialOpen, setFinancialOpen] = useState(false);
-  const [keyboardOpen, setKeyboardOpen]   = useState(false);
-  const [dialogOpen, setDialogOpen]       = useState(false);
-  const [sheetHeight, setSheetHeight]     = useState(0);
-  const [isNarrow, setIsNarrow]           = useState(false);
-  const [launchHidden, setLaunchHidden]   = useState(false);
-  const [aiBlocked, setAiBlocked]         = useState(false);
-  const [retryPayload, setRetryPayload]   = useState(null);
-  const [replyCount, setReplyCount]       = useState(0);
-  const [lastAiError, setLastAiError]     = useState(null);
-  const [sheetReady, setSheetReady]       = useState(false);
-  const [savePhoto, setSavePhoto]         = useState(null);
-  const [draftEstimate, setDraftEstimate] = useState(null);
-  const detailMode = DETAIL_PATTERN.test(location.pathname);
-  const shellOpen = financialOpen || detailMode;
-  const [decisions, setDecisions] = useState({});
-  const [shop, setShop] = useState(null);
+  const [pendingImage, setPendingImage] = useState(null); // { file, preview }
+  const [savePhoto, setSavePhoto] = useState(null); // { photoUri, preview, aiAnalysis }
   const [user, setUser] = useState(null);
-  const shopKeyRef = useRef("");
-  const scrollRef = useRef(null);
-  const launcherRef = useRef(null);
-  const inputRef = useRef(null);
-  const sheetRef = useRef(null);
-  const rootRef = useRef(null);
-  const openRef = useRef(open);
-  const listRef = useRef(null);
+  const [decisions, setDecisions] = useState({}); // message id -> "busy" | "done"
+  const [shop, setShop] = useState(null); // verified active shop, as reported by the server
+  const shopKeyRef = useRef(null);
+  const queryClient = useQueryClient();
+  const listRef  = useRef(null);
   const nearBottomRef = useRef(true);
   const msgIdRef = useRef(0);
-  const requestSeqRef = useRef(0);
-  const animatedIdsRef = useRef(new Set());
+  const requestSeqRef = useRef(0); // only the newest request may write a reply
+  const animatedIdsRef = useRef(new Set()); // replies already revealed once — never retype
+  const inputRef = useRef(null);
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
-  const queryClient = useQueryClient();
-  const [financialShellOpen] = useFinancialShellOpen();
-  const dialog = useDialogOpen();
-  const keyboard = useKeyboardInset(open);
-  const bottomOffset = keyboard > 0 ? KBD_RESERVE : 0;
-  const returnFocusRef = useRef(null);
 
-  useEffect(() => { openRef.current = open; }, [open]);
-
+  // New message ids must not collide with restored ones (decisions are keyed by id).
   useEffect(() => {
-    const isD = window.matchMedia("(min-width: 1024px)").matches;
-    const isN = window.matchMedia("(max-width: 767px)").matches;
-    setIsDesktop(isD);
-    setIsNarrow(isN);
-    const onResize = () => {
-      setIsDesktop(window.matchMedia("(min-width: 1024px)").matches);
-      setIsNarrow(window.matchMedia("(max-width: 767px)").matches);
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+    loadStoredMessages(storageKey).forEach((m) => {
+      const n = typeof m.id === "string" ? Number(m.id.replace(/^a/, "")) : NaN;
+      if (Number.isFinite(n) && n > msgIdRef.current) msgIdRef.current = n;
+    });
+  }, [storageKey]);
 
+  // Keep the stored conversation in step with the one on screen (photos excluded).
   useEffect(() => {
-    const hidden = financialShellOpen || dialog;
-    setLaunchHidden(hidden);
-    setFinancialOpen(financialShellOpen);
-    setDialogOpen(dialog);
-  }, [financialShellOpen, dialog]);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(messages.slice(-MAX_STORED_MESSAGES).map(toStorableMessage)));
+    } catch {}
+  }, [messages, storageKey]);
 
-  useEffect(() => { setKeyboardOpen(keyboard > 0); }, [keyboard]);
+  useEffect(() => { base44.auth.me().then(setUser).catch(() => {}); }, []);
 
-  useEffect(() => {
-    injectAiChatStyles();
-    setSheetReady(true);
-  }, []);
+  // Follow new content only when the user is already near the bottom.
+  const followIfNear = () => {
+    const el = listRef.current;
+    if (el && nearBottomRef.current) el.scrollTop = el.scrollHeight;
+  };
 
-  useEffect(() => {
-    if (open) return;
-    const t = setTimeout(() => {
-      setSavePhoto(null);
-      setDraftEstimate(null);
-    }, 300);
-    return () => clearTimeout(t);
-  }, [open]);
+  const handleListScroll = () => {
+    const el = listRef.current;
+    if (el) nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  };
 
-  // Keep the sheet open while the keyboard is up, so the composer stays visible — the sheet is
-  // pinned to the bottom of the viewport and the messages area shrinks instead.
-  useEffect(() => {
-    if (!keyboardOpen || !sheetRef.current) return;
-    const el = sheetRef.current;
-    const update = () => setSheetHeight(el.getBoundingClientRect().height);
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [keyboardOpen]);
+  useEffect(() => { if (open) followIfNear(); }, [messages, open, loading]);
 
   // Minimizing the chat finishes any in-progress reveal (no retype on reopen).
   useEffect(() => {
     if (!open) messages.forEach(m => m.id && animatedIdsRef.current.add(m.id));
   }, [open, messages]);
 
-  // Persist the thread so a navigation or reload does not lose the vehicle/customer context.
-  useEffect(() => {
-    try {
-      const stored = messages.slice(-MAX_STORED_MESSAGES).map(toStorableMessage).filter(Boolean);
-      localStorage.setItem(storageKey, JSON.stringify(stored));
-    } catch {}
-  }, [messages, storageKey]);
+  useEffect(() => { if (open) setTimeout(() => inputRef.current?.focus(), 120); }, [open]);
 
-  useEffect(() => {
-    if (open) {
-      requestAnimationFrame(() => {
-        inputRef.current?.focus();
-      });
-    }
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || !sheetRef.current) return;
-    const el = sheetRef.current;
-    const update = () => setSheetHeight(el.getBoundingClientRect().height);
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [open, isDesktop]);
-
-  // A message is shown as a photo until the chat is reset: it carries its own image.
-  const handlePhoto = (preview) => {
-    const image = preview?.preview || preview;
-    if (!image) return;
-    const assistantMsg = { role: "assistant", content: "", image, isPhoto: true };
-    setMessages((prev) => [...prev, assistantMsg]);
+  const handleFileSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => setPendingImage({ file, preview: reader.result });
+    reader.readAsDataURL(file);
+    e.target.value = ""; // reset so same file can be re-selected
   };
 
+  const removePendingImage = () => setPendingImage(null);
+
+  // retryOf: a failed assistant reply to re-ask (read-only: the server will not prepare a change).
   const sendMessage = async (text, retryOf = null) => {
-    const q = (text ?? "").trim();
-    if (!q && !pendingImage?.preview) return;
     if (loading) return;
-    const requestSeq = ++requestSeqRef.current;
-    const requestId = String(requestSeq);
-    let userMsg;
+    let userMsg, history;
     if (retryOf) {
-      userMsg = { ...retryOf };
-      setMessages((prev) => [...prev, userMsg]);
+      const idx = messages.findIndex(m => m.id === retryOf.id);
+      if (idx < 1 || messages[idx - 1].role !== "user") return;
+      history = messages.slice(0, idx);
+      userMsg = history[history.length - 1];
     } else {
+      const q = (text || input).trim();
+      if (!q && !pendingImage) return;
+      if (!text) setInput(""); // a suggestion tap never wipes an unsent draft
       userMsg = { role: "user", content: q || "Please analyze this image.", image: pendingImage?.preview || null };
-      setMessages((prev) => [...prev, userMsg]);
-      setInput("");
-      setPendingImage(null);
+      history = [...messages, userMsg];
     }
+    const preview = retryOf ? null : pendingImage?.preview || null;
+    const seq = ++requestSeqRef.current;
+    setMessages(history);
+    nearBottomRef.current = true; // sending a message returns the view to the latest reply
     setLoading(true);
-    setAiBlocked(false);
-    setRetryPayload(null);
-    setLastAiError(null);
+
     try {
+      // Photos are stored privately; the AI reads them through a short-lived link.
+      let imageUri = null;
+      let imageUrl = null;
+      if (pendingImage && !retryOf) {
+        try {
+          const { file_uri } = await base44.integrations.Core.UploadPrivateFile({ file: pendingImage.file });
+          const { signed_url } = await base44.integrations.Core.CreateFileSignedUrl({ file_uri, expires_in: 600 });
+          imageUri = file_uri;
+          imageUrl = signed_url;
+        } catch (uploadErr) {
+          console.error("Image upload failed:", uploadErr);
+        }
+      }
+
       const payload = {
         mode: "owner",
+        messages: history.map((m) => ({ role: m.role, content: m.content })),
+        vehicle: vehicle || "",
+        description: description || "",
         page: location.pathname,
-        vehicle,
-        description,
+        request_id: crypto.randomUUID(),
         shop_key: shopKeyRef.current || undefined,
-        read_only: false,
-        request_id: requestId,
-        messages: toHistory([...messages, userMsg]),
+        read_only: retryOf ? true : undefined,
       };
-      const res = await requestAiReply((name, p) => base44.functions.invoke(name, p), payload);
-      const reply = typeof res?.reply === "string" ? res.reply : "";
-      const assistantMsg = { role: "assistant", content: reply, offerApt: res?.staff?.appointment_offer ?? null, estimateCapability: res?.staff?.confirmation?.capability ?? null, staff: res?.staff ?? null, retry: null };
-      if (res?.staff?.shop?.key && res.staff.shop.key !== shopKeyRef.current) {
-        shopKeyRef.current = res.staff.shop.key;
-        setShop(res.staff.shop);
+      if (imageUrl) {
+        payload.image_url = imageUrl;
+        payload.image_context = "User uploaded a photo for AI analysis";
       }
-      if (res?.staff?.user) setUser(res.staff.user);
-      setMessages((prev) => [...prev, assistantMsg]);
-      const toolResults = Array.isArray(res?.staff?.tool_results) ? res.staff.tool_results : [];
-      const links = Array.isArray(res?.staff?.links) ? res.staff.links : [];
-      const estimateData = pickEstimateToolResult(toolResults);
-      if (estimateData) {
-        const estimateMsg = { role: "assistant", content: "", tool_results: toolResults, links, estimate: estimateData, isEstimate: true };
-        setMessages((prev) => [...prev, estimateMsg]);
-        setDraftEstimate(estimateData);
+
+      const out = await requestAiReply((name, p) => base44.functions.invoke(name, p), payload);
+      if (seq !== requestSeqRef.current) return; // a newer request owns the chat: drop this reply
+      if (!retryOf) setPendingImage(null);
+
+      const data = out.data || {};
+      const assistantMsg = { id: `a${++msgIdRef.current}`, animate: out.ok, role: "assistant", content: out.content, offerApt: !!data.offer_appointment, estimateCapability: data.estimate_capability || null, staff: data.staff || null,
+        retry: out.retryable && !preview };
+      if (imageUri) {
+        assistantMsg.imageUri = imageUri;
+        assistantMsg.imagePreview = preview;
+        assistantMsg.saveable = true;
       }
-      const confirmation = res?.staff?.confirmation;
-      if (confirmation) {
-        const confirmMsg = { role: "assistant", content: "", tool_results: toolResults, links, confirmation, isConfirmation: true };
-        setMessages((prev) => [...prev, confirmMsg]);
-      }
-      if (res?.staff?.tool_results) {
-        const toolMsg = { role: "assistant", content: "", tool_results: toolResults, links, isToolResults: true };
-        setMessages((prev) => [...prev, toolMsg]);
-      }
-      if (res?.staff?.appointment_offer) {
-        const offer = res.staff.appointment_offer;
-        const offerMsg = { role: "assistant", content: "", appointment_offer: offer, isAppointmentOffer: true };
-        setMessages((prev) => [...prev, offerMsg]);
-      }
-      if (res?.staff?.options) {
-        const optionsMsg = { role: "assistant", content: "", options: res.staff.options, isOptions: true };
-        setMessages((prev) => [...prev, optionsMsg]);
-      }
-      setReplyCount((c) => c + 1);
-      if (res?.staff?.tool_results) {
-        queryClient.invalidateQueries({ queryKey: ["staff-ai"] });
-      }
+      // A different verified shop means earlier replies belong to another shop: drop them.
+      const nextShop = data.shop || null;
+      const mismatch = data.staff?.error_code === "shop_mismatch";
+      const switched = mismatch || !!(nextShop?.key && shopKeyRef.current && nextShop.key !== shopKeyRef.current);
+      if (mismatch) { shopKeyRef.current = null; setShop(null); }
+      if (nextShop?.key) { shopKeyRef.current = nextShop.key; setShop(nextShop); }
+      setMessages((prev) => (switched ? [userMsg, assistantMsg] : [...prev, assistantMsg]));
     } catch (e) {
-      console.error("AI request failed", e);
-      const assistantMsg = { role: "assistant", content: "", retry: { payload: { page: location.pathname, vehicle, description, request_id: requestId, messages: toHistory([...messages, userMsg]) }, attempt: 0 } };
-      setMessages((prev) => [...prev, assistantMsg]);
-      setLastAiError(e);
-      setRetryPayload({ page: location.pathname, vehicle, description, request_id: requestId, messages: toHistory([...messages, userMsg]) });
-      if (e?.status === 403) setAiBlocked(true);
+      console.error("AutoAI error:", e?.name || "error");
+      if (seq === requestSeqRef.current)
+        setMessages((prev) => [...prev, { id: `a${++msgIdRef.current}`, role: "assistant", content: "LBC Auto AI Is Unavailable Right Now. Nothing Was Changed. Tap Retry.", retry: !preview }]);
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current)
+        setLoading(false);
     }
   };
 
-  const retryLast = async () => {
-    const attempt = (retryPayload?.attempt ?? 0) + 1;
-    if (!retryPayload) return;
-    if (loading) return;
-    const payload = retryPayload;
-    setLoading(true);
-    setRetryPayload(null);
-    setLastAiError(null);
+  // Confirm / Cancel a prepared change. The server holds the details; we send only id + token.
+  const decide = async (msg, decision) => {
+    if (decisions[msg.id]) return;
+    setDecisions(d => ({ ...d, [msg.id]: "busy" }));
+    const { action_id, token } = msg.staff.confirmation;
+    // Confirmations are never retried automatically; a failure tells staff to check the record.
     try {
-      const res = await requestAiReply((name, p) => base44.functions.invoke(name, p), payload);
-      const reply = typeof res?.reply === "string" ? res.reply : "";
-      setMessages((prev) => [...prev, { role: "assistant", content: reply }]);
-      const toolResults = Array.isArray(res?.staff?.tool_results) ? res.staff.tool_results : [];
-      const links = Array.isArray(res?.staff?.links) ? res.staff.links : [];
-      if (res?.staff?.tool_results) {
-        const toolMsg = { role: "assistant", content: "", tool_results: toolResults, links, isToolResults: true };
-        setMessages((prev) => [...prev, toolMsg]);
-      }
-      setReplyCount((c) => c + 1);
-    } catch (e) {
-      console.error("AI retry failed", e);
-      setRetryPayload({ ...payload, attempt });
-      setLastAiError(e);
+      const out = await requestAiReply((name, p) => base44.functions.invoke(name, p), { mode: "owner", shop_key: shopKeyRef.current || undefined, staff_action: { action_id, token, decision } });
+      const staff = out.data?.staff || null;
+      const content = out.ok || staff ? out.content : "Could Not Confirm The Result. Check The Record Before Trying Again.";
+      setMessages(prev => [...prev, { id: `a${++msgIdRef.current}`, role: "assistant", content, staff }]);
+      if (staff?.refresh?.length) queryClient.invalidateQueries();
     } finally {
-      setLoading(false);
+      setDecisions(d => ({ ...d, [msg.id]: "done" }));
     }
-  };
-
-  // Nothing is sent to the model until the owner taps Send or presses Enter.
-  const handleSend = () => sendMessage(input);
-
-  // A pasted or dropped image is a message attachment; the chat stays on the same thread.
-  const handleFile = (file) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setPendingImage({ preview: reader.result, name: file.name });
-    reader.readAsDataURL(file);
-  };
-
-  const handlePin = () => {
-    const first = messages.find((m) => m?.isPhoto);
-    if (first?.image) setSavePhoto({ preview: first.image });
-  };
-
-  const handleSavePhoto = () => setSavePhoto(null);
-
-  // Closing the chat clears the thread, so a later visit starts fresh.
-  const handleClose = () => {
-    setOpen(false);
-    setMessages([]);
-    setInput("");
-    setPendingImage(null);
-    setDraftEstimate(null);
-    setSavePhoto(null);
-    setRetryPayload(null);
-    setLastAiError(null);
   };
 
   const placeholder = pendingImage ? "Add A Note (Optional)…" : (vehicle ? `Ask About ${vehicle}…` : "Ask About Parts, Labor Time, Codes…");
-  const hasPhoto = messages.some((m) => m?.isPhoto);
-  const showPin = hasPhoto && !savePhoto;
-
-  const isDetail = DETAIL_PATTERN.test(location.pathname);
-  const launcherVisible = !launchHidden && !open;
-
-  if (!open && !launcherVisible) return null;
 
   return (
-    <div ref={rootRef} className="ai-bubble-root" data-ai-bubble>
-      {launcherVisible && (
-        <AiLauncher open={open} compact={dialogOpen} onToggle={() => setOpen((v) => !v)} />
-      )}
-      {open && sheetReady && (
-        <FocusScope trapped={false} asChild>
-          <div ref={sheetRef} className="ai-sheet" data-ai-sheet role="dialog" aria-modal="false" aria-label="LBC Auto AI chat">
-            <AiChatHeader
-              title="LBC Auto AI"
-              onClose={handleClose}
-              pinned={pinned}
-              onPin={handlePin}
-              showPin={showPin}
-            />
-            {messages.length === 0 && (
-              <AiEmptyState
-                vehicle={vehicle}
-                onSuggestion={(s) => sendMessage(s, null)}
-              />
-            )}
-            <div ref={scrollRef} className="ai-messages" data-ai-messages style={{ paddingBottom: 8 }}>
-              {messages.map((m, i) => (
-                <div key={i} className={`ai-message ${m.role === "user" ? "ai-user" : "ai-assistant"}`}>
-                  <AiMessageBody message={m} />
-                  {m.isToolResults && <StaffToolResults results={m.tool_results} links={m.links} />}
-                  {m.isEstimate && <StaffEstimateResult estimate={m.estimate} />}
-                  {m.isConfirmation && <StaffToolResults results={m.tool_results} links={m.links} />}
-                  {m.isAppointmentOffer && <AiAppointmentOffer offer={m.appointment_offer} />}
-                  {m.isOptions && (
-                    <div className="ai-options">
-                      {m.options.map((opt, j) => (
-                        <button key={j} type="button" className="ai-option" onClick={() => sendMessage(opt, null)}>
-                          {opt}
+    <AiOverlayLayer>
+      <div className={`lbc-ai-root${open ? " lbc-ai-root--open" : ""}`} style={{ "--lbc-ai-bottom": bottomOffset }}>
+
+        {/* — Chat Panel (opens above the button) — */}
+        {/* FocusScope pauses any open dialog's focus trap while chat is open. Closing the chat puts
+                    the cursor back where it was (e.g. a line item field) WITHOUT selecting that field's text,
+        so the next keys typed continue the field instead of replacing it. */}
+        {open && (
+          <FocusScope asChild loop={false} trapped={false}
+            onMountAutoFocus={(e) => { e.preventDefault(); returnFocusRef.current = document.activeElement; inputRef.current?.focus({ preventScroll: true }); }}
+            onUnmountAutoFocus={(e) => { e.preventDefault(); returnFocusRef.current?.focus?.({ preventScroll: true }); }}>
+            <div className="lbc-ai-panel" role="dialog" aria-label="LBC Auto AI Chat" aria-modal="false"
+              onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); } }}>
+              <AiChatHeader shop={shop} onMinimize={() => setOpen(false)} />
+              {/* Messages: the only scroller in the panel */}
+              <div className="lbc-ai-messages" ref={listRef} onScroll={handleListScroll} aria-live="off">
+                {messages.length === 0 && <AiEmptyState vehicle={vehicle} pathname={location.pathname} onAsk={(q) => sendMessage(q)} />}
+                {messages.map((m, idx) => (
+                  <div key={idx} style={{ display:"flex", gap: 8, alignItems: "flex-start", justifyContent: m.role==="user" ? "flex-end" : "flex-start" }}>
+                    {m.role === "assistant" && <BotOrb size={30} />}
+                    <div className={`lbc-ai-bubble ${m.role === "user" ? "lbc-ai-bubble--user" : "lbc-ai-bubble--ai"}`}>
+                      {m.image && (
+                        <img src={m.image} alt="Uploaded Photo" style={{ width:"100%", borderRadius:8, marginBottom: m.content ? 8 : 0, display:"block" }} />
+                      )}
+                      {m.role === "assistant" && m.content ? (
+                        <AiMessageBody
+                          content={m.content}
+                          animate={shouldAnimate(m, animatedIdsRef.current)}
+                          onDone={() => animatedIdsRef.current.add(m.id)}
+                          onProgress={followIfNear}
+                          showCopy={!m.staff?.confirmation}
+                        />
+                      ) : m.content}
+                      {m.role === "assistant" && m.estimateCapability && <StaffEstimateResult capability={m.estimateCapability} />}
+                      {m.role === "assistant" && m.staff && (
+                        <StaffToolResults staff={m.staff} decisionState={decisions[m.id]} onDecision={(d) => decide(m, d)} onAsk={(q) => sendMessage(q)} />
+                      )}
+                      {m.role === "assistant" && m.retry && idx === messages.length - 1 && (
+                        <AiRetryButton disabled={loading} onRetry={() => sendMessage(null, m)} />
+                      )}
+                      {m.saveable && (
+                        <button type="button" className="lbc-ai-chip-btn" onClick={() => setSavePhoto({ photoUri: m.imageUri, preview: m.imagePreview, aiAnalysis: m.content })} style={{ marginTop: 8, display: "inline-flex", alignItems: "center", gap: 5, background: "#0a2a1a", borderColor: "#00ff8855", color: "#86efac" }}>
+                          <Pin style={{ width: 13, height: 13 }} /> Save To Customer Profile
                         </button>
-                      ))}
+                      )}
+                      {m.offerApt && <AiAppointmentOffer user={user} onAsk={(q) => sendMessage(q)} />}
                     </div>
-                  )}
-                </div>
-              ))}
-              {loading && (
-                <div className="ai-message ai-assistant">
-                  <div className="ai-typing"><span /><span /><span /></div>
+                  </div>
+                ))}
+                {loading && (
+                  <div style={{ display:"flex", alignItems:"center", gap:8 }} role="status" aria-label="LBC Auto AI Is Replying">
+                    <BotOrb size={30} className="lbc-ai-pulse" />
+                    <div className="lbc-ai-bubble lbc-ai-bubble--ai" style={{ display:"flex", gap:5, alignItems:"center" }}>
+                      <div className="lbc-dot" style={{ animationDelay:"0ms" }} />
+                      <div className="lbc-dot" style={{ animationDelay:"180ms" }} />
+                      <div className="lbc-dot" style={{ animationDelay:"360ms" }} />
+                    </div>
+                  </div>
+                )}
+              </div>
+              {/* Pending image preview */}
+              {pendingImage && (
+                <div style={{ position:"relative", padding:"8px 12px 0", background:"#110a05", flexShrink: 0 }}>
+                  <img src={pendingImage.preview} alt="Photo To Send" style={{ height:64, borderRadius:8, border:"1px solid #f9731655" }} />
+                  <button type="button" onClick={removePendingImage} aria-label="Remove Photo" style={{ position:"absolute", top:4, left:70, width:28, height:28, borderRadius:"50%", border:"1px solid #ff4444", background:"#330000", color:"#ff6666", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", padding:0, }}>
+                    <X style={{ width:14, height:14 }} />
+                  </button>
                 </div>
               )}
-              {lastAiError && !loading && (
-                <AiRetryButton onRetry={retryLast} />
-              )}
+              {/* Hidden file inputs */}
+              <input ref={fileInputRef} type="file" accept="image/*" style={{ display:"none" }} onChange={handleFileSelect} />
+              <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display:"none" }} onChange={handleFileSelect} />
+              <AiComposer inputRef={inputRef} value={input} onChange={setInput} onSend={() => sendMessage()} loading={loading} canSend={!!input.trim() || !!pendingImage} placeholder={placeholder} onCamera={() => cameraInputRef.current?.click()} onUpload={() => fileInputRef.current?.click()} />
             </div>
-            <AiComposer
-              input={input}
-              onInputChange={setInput}
-              onSend={handleSend}
-              onFile={handleFile}
-              placeholder={placeholder}
-              inputRef={inputRef}
-              pendingImage={pendingImage}
-              onClearImage={() => setPendingImage(null)}
-              disabled={loading}
-              onClose={handleClose}
-            />
-          </div>
-        </FocusScope>
-      )}
-      {savePhoto && (
-        <SavePhotoToProfile
-          photo={savePhoto}
-          vehicle={vehicle}
-          onClose={handleSavePhoto}
-          onSaved={() => setSavePhoto(null)}
-        />
-      )}
-    </div>
+          </FocusScope>
+        )}
+
+        {/* — Save Photo Dialog — */}
+        {savePhoto && (
+          <SavePhotoToProfile
+            open={true}
+            onClose={() => setSavePhoto(null)}
+            photoUri={savePhoto.photoUri}
+            previewSrc={savePhoto.preview}
+            aiAnalysis={savePhoto.aiAnalysis}
+            source="ai_chat"
+          />
+        )}
+
+        <AiLauncher open={open} compact={dialogOpen} onToggle={() => setOpen(v => !v)} />
+      </div>
+    </AiOverlayLayer>
   );
 }
