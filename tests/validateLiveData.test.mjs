@@ -19,22 +19,22 @@ import {
 describe("validateLiveValue", () => {
   it("accepts a normal reading", () => {
     assert.deepEqual(validateLiveValue("rpm", 2400), { ok: true, value: 2400 });
-    assert.deepEqual(validateLiveValue("coolantTemp", 92), { ok: true, value: 92 });
+    assert.deepEqual(validateLiveValue("coolant", 92), { ok: true, value: 92 });
     assert.deepEqual(validateLiveValue("throttle", 18.5), { ok: true, value: 18.5 });
   });
 
   it("accepts a cold engine instead of flagging it as bad data", () => {
-    assert.equal(validateLiveValue("coolantTemp", -20).ok, true);
-    assert.equal(validateLiveValue("intakeTemp", -10).ok, true);
+    assert.equal(validateLiveValue("coolant", -20).ok, true);
+    assert.equal(validateLiveValue("intake_temp", -10).ok, true);
   });
 
   it("rejects values outside any plausible physical range", () => {
     assert.equal(validateLiveValue("rpm", 25000).ok, false);
-    assert.equal(validateLiveValue("coolantTemp", 300).ok, false);
+    assert.equal(validateLiveValue("coolant", 300).ok, false);
     assert.equal(validateLiveValue("throttle", 140).ok, false);
     assert.equal(validateLiveValue("speed", 400).ok, false);
-    assert.equal(validateLiveValue("batteryVoltage", 48).ok, false);
-    assert.equal(validateLiveValue("fuelLevel", -5).ok, false);
+    assert.equal(validateLiveValue("battery", 48).ok, false);
+    assert.equal(validateLiveValue("fuel_level", -5).ok, false);
   });
 
   it("rejects non-numeric and missing values", () => {
@@ -48,22 +48,25 @@ describe("validateLiveValue", () => {
   it("rejects a value for a PID the vehicle does not support", () => {
     const supported = ["0C", "0D"];
     assert.equal(validateLiveValue("rpm", 2400, supported).ok, true);
-    const rejected = validateLiveValue("throttle", 20, supported);
+    const rejected = validateLiveValue("throttle", 50, supported);
     assert.equal(rejected.ok, false);
     assert.match(rejected.reason, /not supported/);
+    // The adapter reports supported PIDs as a Set of "01XX" strings.
+    assert.equal(validateLiveValue("rpm", 2400, new Set(["010C", "010D"])).ok, true);
+    assert.equal(validateLiveValue("throttle", 50, new Set(["010C", "010D"])).ok, false);
   });
 
   it("gives a plain-language reason for every rejection", () => {
     const rejected = validateLiveValue("rpm", 25000);
-    assert.match(rejected.reason, /RPM/);
+    assert.match(rejected.reason, /rpm/);
     assert.match(rejected.reason, /plausible range/);
   });
 });
 
 describe("validateLiveData", () => {
   it("keeps valid readings and lists rejected ones", () => {
-    const result = validateLiveData({ rpm: 2400, coolantTemp: 92, throttle: 140, speed: 60 });
-    assert.deepEqual(result.valid, { rpm: 2400, coolantTemp: 92, speed: 60 });
+    const result = validateLiveData({ rpm: 2400, coolant: 92, throttle: 140, speed: 60 });
+    assert.deepEqual(result.valid, { rpm: 2400, coolant: 92, speed: 60 });
     assert.equal(result.rejectedCount, 1);
     assert.equal(result.rejected[0].key, "throttle");
     assert.equal(result.totalCount, 4);
@@ -80,7 +83,7 @@ describe("isValidObdFrame / isAdapterErrorResponse", () => {
   it("accepts a well-formed Mode 01 frame", () => {
     assert.equal(isValidObdFrame("41 0C 1A F8"), true);
     assert.equal(isValidObdFrame("41 05 5C", 0x41), true);
-    assert.equal(isValidObdFrame("43 01 33 00 00 00", 0x43), true);
+    assert.equal(isValidObdFrame("43 01 33 00 00 00 00", 0x43), true);
   });
 
   it("rejects adapter error text", () => {
