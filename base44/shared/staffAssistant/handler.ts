@@ -38,7 +38,7 @@ export function resolveFollowUpContext(messages: any[]) {
   const prior = all.slice(0, -1);
   const priorText = prior.map((m: any) => m.content).join('\n');
   const phone = prior.map((m: any) => isChip(m.content)).find(Boolean) || isChip(latest) || '';
-  const vehicle = (priorText.match(VEHICLE_DESCRIPTOR) || [''])[0].trim();
+  const vehicle = ([...priorText.matchAll(new RegExp(VEHICLE_DESCRIPTOR.source, 'gi'))].at(-1)?.[0] || '').trim();
   const document = (priorText.match(DOCUMENT_REF) || [''])[0].trim();
   const job = ((priorText + '\n' + latest).match(JOB_PHRASE) || [''])[0].trim();
   const hasRecordContext = Boolean(vehicle || document || phone || /\b(?:history|invoice|invoices|estimate|repair\s+order|customer)\b/i.test(priorText));

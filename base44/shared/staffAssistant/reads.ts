@@ -2,7 +2,7 @@
 import { ToolError, getOwned, ownedPage, ownedScan, stampedOwned, shopToday, dayStartUtc, addDays } from './scope.ts';
 import { textQuery } from './validate.ts';
 import { findCustomers, withTypedPhone } from './customerMatch.ts';
-import * as P from './projections.ts';
+import * as P from './projections.ts'; import { parseVehicle } from './laborTime.ts';
 import { FINANCE, OWNER } from './policy.ts';
 import { searchLibrary, itemTokens } from './priceSources.ts';
 
@@ -58,7 +58,7 @@ export const READS: any[] = [
         ownedPage(ctx.svc, 'RepairOrder', ctx.scope, { customer_id: c.id, status: { $in: OPEN_RO } }, { limit: 10 }),
         ownedPage(ctx.svc, 'Invoice', ctx.scope, { customer_id: c.id, status: { $in: OPEN_INV } }, { limit: 10 }),
       ]);
-      return { status: 'ok', items: [{ customer: P.pCustomer(c), vehicles: v.rows.map(P.pVehicle), open_estimates: e.rows.map(P.pEstimate), open_repair_orders: o.rows.map(P.pRepairOrder), unpaid_invoices: i.rows.map(P.pInvoice) }] };
+      const paid = await ownedPage(ctx.svc, 'Invoice', ctx.scope, { customer_id: c.id, status: 'paid' }, { limit: 10 }); const paidInvoices = [...paid.rows].sort((x: any, y: any) => String(y.invoice_date || y.created_date || '').localeCompare(String(x.invoice_date || x.created_date || ''))).slice(0, 5).map(P.pInvoice); return { status: 'ok', items: [{ customer: P.pCustomer(c), vehicles: v.rows.map(P.pVehicle), open_estimates: e.rows.map(P.pEstimate), open_repair_orders: o.rows.map(P.pRepairOrder), unpaid_invoices: i.rows.map(P.pInvoice), paid_invoices: paidInvoices }] };
     } },
   { name: 'vehicles.search', module: 'Vehicles', label: 'Vehicle Search', description: 'Find vehicles by VIN, plate, make or model.',
     args: { query: { type: 'string', max: 40, required: true }, skip: skipArg },
@@ -69,13 +69,13 @@ export const READS: any[] = [
       let v = a.vehicle_id ? await getOwned(ctx.svc, 'Vehicle', a.vehicle_id, ctx.scope, 'Vehicle') : null;
       if (!v) {
         if (!a.query) throw new ToolError('missing', 'Which vehicle? Give a VIN, plate or the vehicle.');
-        const res = await ownedPage(ctx.svc, 'Vehicle', ctx.scope, textQuery(['vin', 'license_plate'], a.query), { limit: 5 });
-        if (res.rows.length !== 1) return { status: res.rows.length ? 'ambiguous' : 'no_results', items: res.rows.map(P.pVehicle) };
-        v = res.rows[0];
+        const parsed = parseVehicle(a.query); const words = [parsed.year, parsed.make, parsed.model].filter(Boolean).map((w: string) => String(w).toLowerCase()); const narrow = parsed.make ? textQuery(['make', 'model'], parsed.make) : {}; const res = words.length ? await ownedPage(ctx.svc, 'Vehicle', ctx.scope, narrow, { limit: 50 }) : await ownedPage(ctx.svc, 'Vehicle', ctx.scope, textQuery(['vin', 'license_plate'], a.query), { limit: 5 }); const hits = words.length ? res.rows.filter((row: any) => words.every((w) => `${row.year || ''} ${row.make || ''} ${row.model || ''} ${row.vin || ''} ${row.license_plate || ''}`.toLowerCase().includes(w))) : res.rows; if (words.length && hits.length !== 1) return { status: hits.length ? 'ambiguous' : 'no_results', items: hits.map(P.pVehicle) }; if (words.length) v = hits[0];
+        if (!words.length && res.rows.length !== 1) return { status: res.rows.length ? 'ambiguous' : 'no_results', items: res.rows.map(P.pVehicle) };
+        if (!v) v = res.rows[0];
       }
       const q = { vehicle_id: v.id };
       const [e, o, i] = await Promise.all([ownedPage(ctx.svc, 'Estimate', ctx.scope, q), ownedPage(ctx.svc, 'RepairOrder', ctx.scope, q), ownedPage(ctx.svc, 'Invoice', ctx.scope, q)]);
-      return { status: 'ok', items: [{ vehicle: P.pVehicle(v), estimates: e.rows.map(P.pEstimate), repair_orders: o.rows.map(P.pRepairOrder), invoices: i.rows.map(P.pInvoice), mileage_history: (v.mileage_history || []).slice(-5) }], has_more: e.has_more || o.has_more || i.has_more };
+      const newestInvoices = [...i.rows].sort((x: any, y: any) => String(y.invoice_date || y.created_date || '').localeCompare(String(x.invoice_date || x.created_date || ''))); const invoiceLines = newestInvoices.slice(0, 2).flatMap((inv: any) => P.invoiceLines(inv).map((l: any) => ({ ...l, invoice_id: inv.id, invoice_number: inv.invoice_number, invoice_date: inv.invoice_date }))); return { status: 'ok', items: [{ vehicle: P.pVehicle(v), estimates: e.rows.map(P.pEstimate), repair_orders: o.rows.map(P.pRepairOrder), invoices: i.rows.map(P.pInvoice), invoice_lines: invoiceLines, mileage_history: (v.mileage_history || []).slice(-5) }], has_more: e.has_more || o.has_more || i.has_more };
     } },
   { name: 'appointments.list', module: 'Appointments', label: 'Appointments', description: 'Appointments in a date range (default: today in shop time).',
     args: { from: { type: 'date' }, to: { type: 'date' }, status: { type: 'enum', values: ['scheduled', 'confirmed', 'in_progress', 'completed', 'cancelled'] }, skip: skipArg },

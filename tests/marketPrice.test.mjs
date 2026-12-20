@@ -64,9 +64,9 @@ test('parsing: location, currency, scope, trim, job', () => {
   assert.equal(parseScope('...how much...'), 'parts_and_labor');
 });
 
-test('marketPricingSection: returns null when details are missing', async () => {
+test('marketPricingSection: asks for the missing details instead of returning null', async () => {
   const section = await marketPricingSection(researchLlm(), [{ role: 'user', content: 'how much are control arms?' }], {});
-  assert.equal(section, null);
+  assert.ok(section, 'missing trim/side is asked about, not silently dropped'); assert.match(section.section, /trim/i); assert.equal(section.range, undefined);
 });
 
 test('marketPricingSection: returns a labelled section with range and sources when research succeeds', async () => {
