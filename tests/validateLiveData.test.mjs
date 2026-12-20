@@ -223,20 +223,20 @@ describe("extended PIDs", () => {
 
 describe("validateExtendedValue", () => {
   it("accepts an in-range extended reading from a valid frame", () => {
-    assert.deepEqual(validateExtendedValue("oil_temp", 90, "41 5C 82", new Set()), { valid: true });
-    assert.deepEqual(validateExtendedValue("evap_purge", 40, "41 2E 66", new Set()), { valid: true });
+    assert.deepEqual(validateExtendedValue("oil_temp", 90, "41 5C 82", new Set()), { ok: true ,value:90});
+    assert.deepEqual(validateExtendedValue("evap_purge", 40, "41 2E 66", new Set()), { ok: true ,value:40});
   });
 
   it("rejects extended readings outside their plausible range", () => {
-    assert.equal(validateExtendedValue("oil_temp", 250, "41 5C FF", new Set()).valid, false);
-    assert.equal(validateExtendedValue("egr_error", 150, "41 2D FF", new Set()).valid, false);
-    assert.equal(validateExtendedValue("o2_b2s1", 2.0, "41 16 FF", new Set()).valid, false);
+    assert.equal(validateExtendedValue("oil_temp", 250, "41 5C FF", new Set()).ok, false);
+    assert.equal(validateExtendedValue("egr_error", 150, "41 2D FF", new Set()).ok, false);
+    assert.equal(validateExtendedValue("o2_b2s1", 2.0, "41 16 FF", new Set()).ok, false);
   });
 
   it("rejects adapter error text and garbled frames for new PIDs", () => {
-    assert.equal(validateExtendedValue("oil_temp", 90, "NO DATA", new Set()).valid, false);
-    assert.equal(validateExtendedValue("oil_temp", 90, "ZZ ZZ ZZ", new Set()).valid, false);
-    assert.equal(validateExtendedValue("egr_error", 0, "?", new Set()).valid, false);
+    assert.equal(validateExtendedValue("oil_temp", 90, "NO DATA", new Set()).ok, false);
+    assert.equal(validateExtendedValue("oil_temp", 90, "ZZ ZZ ZZ", new Set()).ok, false)
+   assert.equal(validateExtendedValue("egr_error",0,"?",null).ok,false);
   });
 });
 
