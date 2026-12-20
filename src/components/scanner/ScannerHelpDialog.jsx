@@ -12,7 +12,7 @@ export default function ScannerHelpDialog({ open, onClose }) {
       <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 text-slate-200 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-white">LBC Auto AI Scanner \u2014 Help</h2>
+            <h2 className="text-lg font-bold text-white">LBC Auto AI Scanner — Help</h2>
             <p className="mt-1 text-sm text-slate-400">
               The scanner reads the vehicle through a Bluetooth ELM327 OBD-II adapter. It never invents readings: if the adapter sends bad data, or nothing at all, it says so instead of showing a number.
             </p>
@@ -27,14 +27,14 @@ export default function ScannerHelpDialog({ open, onClose }) {
             <h3 className="flex items-center gap-2 font-semibold text-white"><Bluetooth className="h-4 w-4 text-blue-400" /> Connecting</h3>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-slate-300">
               <li>Plug the ELM327 adapter into the vehicle's OBD-II port (usually under the dashboard, driver's side) and switch the ignition on. The engine does not need to be running for a fault-code scan.</li>
-              <li>Tap CONNECT and pick the adapter from the Bluetooth list. The button shows each step \u2014 searching, pairing, initialising \u2014 and stays on the failure reason if a step fails, so you can retry or pick a different adapter.</li>
+              <li>Tap CONNECT and pick the adapter from the Bluetooth list. The button shows each step — searching, pairing, initialising — and stays on the failure reason if a step fails, so you can retry or pick a different adapter.</li>
               <li>Once connected, the scanner shows the protocol in use, the adapter voltage, and how many PIDs this vehicle actually supports.</li>
             </ol>
           </section>
 
           <section>
             <h3 className="flex items-center gap-2 font-semibold text-white"><ScanLine className="h-4 w-4 text-emerald-400" /> Scan tab</h3>
-            <p className="mt-2 text-slate-300">Runs a full fault-code scan. Each code is shown with a plain-language description from the local DTC database. Codes the database does not know are labelled as such \u2014 the scanner never guesses a description. Past scans for the same vehicle are listed underneath, with codes that are new, cleared, or still present since the last scan.</p>
+            <p className="mt-2 text-slate-300">Runs a full fault-code scan. Each code is shown with a plain-language description from the local DTC database. Codes the database does not know are labelled as such — the scanner never guesses a description. Past scans for the same vehicle are listed underneath, with codes that are new, cleared, or still present since the last scan.</p>
           </section>
 
           <section>
@@ -48,18 +48,18 @@ export default function ScannerHelpDialog({ open, onClose }) {
           </section>
 
           <section>
-            <h3 className="flex items-center gap-2 font-semibold text-white"><AlertTriangle className="h-4 w-4 text-red-400" /> \u201cBad data from adapter\u201d</h3>
-            <p className="mt-2 text-slate-300">If you see \u201cBad data from adapter \u2014 check the adapter/connection\u201d, the adapter sent values that cannot be real readings (out of range, garbled, or for a PID the vehicle does not support). The scanner hides those values instead of showing them. Check that the adapter is fully seated in the OBD-II port, move the phone closer to the adapter, try a different adapter if the problem keeps happening, and be aware that cheap clone adapters are a common cause.</p>
+            <h3 className="flex items-center gap-2 font-semibold text-white"><AlertTriangle className="h-4 w-4 text-red-400" /> “Bad data from adapter”</h3>
+            <p className="mt-2 text-slate-300">If you see “Bad data from adapter — check the adapter/connection”, the adapter sent values that cannot be real readings (out of range, garbled, or for a PID the vehicle does not support). The scanner hides those values instead of showing them. Check that the adapter is fully seated in the OBD-II port, move the phone closer to the adapter, try a different adapter if the problem keeps happening, and be aware that cheap clone adapters are a common cause.</p>
           </section>
 
           <section>
             <h3 className="flex items-center gap-2 font-semibold text-white"><KeyRound className="h-4 w-4 text-cyan-400" /> VIN</h3>
-            <p className="mt-2 text-slate-300">When the selected vehicle has no VIN stored, the scanner reads it from the vehicle itself (OBD Mode 09) after connecting and shows it. If the vehicle does not provide a VIN, the scanner shows \u201cVIN not available\u201d \u2014 it never makes one up.</p>
+            <p className="mt-2 text-slate-300">When the selected vehicle has no VIN stored, the scanner reads it from the vehicle itself (OBD Mode 09) after connecting and shows it. If the vehicle does not provide a VIN, the scanner shows “VIN not available” — it never makes one up.</p>
           </section>
 
           <section>
             <h3 className="flex items-center gap-2 font-semibold text-white"><History className="h-4 w-4 text-slate-400" /> Scan history</h3>
-            <p className="mt-2 text-slate-300">Every scan is saved for the vehicle it was run on, so you can compare a scan with the previous one for the same vehicle. Scans are kept per vehicle and per shop \u2014 one shop never sees another shop's scans.</p>
+            <p className="mt-2 text-slate-300">Every scan is saved for the vehicle it was run on, so you can compare a scan with the previous one for the same vehicle. Scans are kept per vehicle and per shop — one shop never sees another shop's scans.</p>
           </section>
         </div>
 
