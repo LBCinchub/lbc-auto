@@ -33,40 +33,32 @@ export const NO_DATA_MESSAGE = "No data";
 
 // Generous physical plausibility limits, in the unit the PID reports.
 // These are deliberately wider than the gauge alert ranges in pids.js
-// (a cold engine can legitimately report -20C coolant), so a real reading
+// (a cold engine can legitimately report −20C coolant), so a real reading
 // is never rejected for being merely unusual. Anything outside these limits
 // cannot be a real reading from a road vehicle.
+// Keyed by the same key used in LIVE_PIDS (pids.js), so every PID the
+// scanner actually reads has a limit.
 export const PLAUSIBLE_RANGES = {
   rpm: { min: 0, max: 12000 },
   speed: { min: 0, max: 255 },
-  coolantTemp: { min: -40, max: 150 },
-  engineLoad: { min: 0, max: 100 },
+  coolant: { min: -40, max: 150 },
   throttle: { min: 0, max: 100 },
-  intakeTemp: { min: -40, max: 120 },
   maf: { min: 0, max: 600 },
-  fuelLevel: { min: 0, max: 100 },
-  batteryVoltage: { min: 0, max: 20 },
-  fuelPressure: { min: 0, max: 765 },
-  timingAdvance: { min: -64, max: 64 },
-  intakePressure: { min: 0, max: 255 },
-  fuelTrimShort: { min: -100, max: 100 },
-  fuelTrimLong: { min: -100, max: 100 },
-  oxygenSensor: { min: 0, max: 1.275 },
+  stft_b1: { min: -100, max: 100 },
+  ltft_b1: { min: -100, max: 100 },
+  o2_b1s1: { min: 0, max: 1.275 },
+  o2_b1s2: { min: 0, max: 1.275 },
+  intake_temp: { min: -40, max: 120 },
+  battery: { min: 0, max: 20 },
+  ign_timing: { min: -64, max: 64 },
+  fuel_level: { min: 0, max: 100 },
   baro: { min: 0, max: 255 },
-  absLoad: { min: 0, max: 100 },
-  ambientTemp: { min: -40, max: 100 },
-  fuelRailPressure: { min: 0, max: 6000 },
-  fuelRailPressureDirect: { min: 0, max: 3000 },
-  catalystTemp: { min: -40, max: 1500 },
-  oilTemp: { min: -40, max: 220 },
-  engineRuntime: { min: 0, max: 65535 },
-  distanceMil: { min: 0, max: 65535 },
-  evapPurge: { min: 0, max: 100 },
+  abs_load: { min: 0, max: 100 },
 };
 
-const PID_BY_KEY = Object.fromEntries(LIVE_PIDS.map((pid) => [pid.key, pid]));
+const PID_BY_KEY = Object.fromEntries(LIVE_PIDS.map((p) => [p.key, p]));
 
-/** True when a raw ELM327 response is an adapter error instead of data. */
+/** True when a raw ELM327 response is an adapter error, not a reading. */
 export function isAdapterErrorResponse(raw) {
   if (typeof raw !== "string") return true;
   const upper = raw.toUpperCase();
@@ -74,11 +66,11 @@ export function isAdapterErrorResponse(raw) {
 }
 
 /**
- * Strict check for a Mode 01 (0x41), Mode 03 (0x43) or Mode 09 (0x49)
+ * Strict check for a Mode 01 (0x41), Mode 03 (0x43) or other expected-mode
  * response frame. Rejects anything with non-hex characters, adapter error
- * text, a wrong mode byte, or too few bytes to hold a value. The old parser
+ * text, a wrong mode byte, or too few bytes to be a real frame. The driver
  * stripped non-hex characters and searched for "41" anywhere in the text,
- * so a garbled or partial frame could still produce a number.
+ * so a garbled or partial accidental frame could still produce a number.
  */
 export function isValidObdFrame(raw, expectedMode = 0x41) {
   if (typeof raw !== "string") return false;
@@ -93,10 +85,11 @@ export function isValidObdFrame(raw, expectedMode = 0x41) {
 /**
  * Validate one decoded live value.
  * Returns { ok: true, value } or { ok: false, value, reason }.
- * `supportedPids` is the vehicle's Mode 01 PID-support list as hex PID
- * strings (for example ["0C", "0D"]), when it is known. When it is known,
- * a value for a PID the vehicle does not support is rejected instead of
- * being shown.
+ * `supportedPids` is the vehicle's Mode 01 PID support list, when it is known:
+ * an array or a Set of hex strings, in "0C" or "010C" form (getSupportedPids()
+ * returns a Set of "01XX" strings). Pass null when the vehicle has not reported
+ * its supported PIDs yet. A value for a PID the vehicle does not support is
+ * rejected instead of being shown.
  */
 export function validateLiveValue(pidKey, value, supportedPids = null) {
   const pid = PID_BY_KEY[pidKey];
@@ -110,10 +103,17 @@ export function validateLiveValue(pidKey, value, supportedPids = null) {
   if (!pid) {
     return { ok: false, value, reason: `${label}: unknown PID` };
   }
-  if (Array.isArray(supportedPids) && supportedPids.length > 0) {
-    const supported = supportedPids.map((p) => String(p).toUpperCase());
-    if (!supported.includes(String(pid.pid).toUpperCase())) {
-      return { ok: false, value, reason: `${label}: PID not supported by this vehicle` };
+  if (supportedPids) {
+    const list = Array.isArray(supportedPids)
+      ? supportedPids
+      : supportedPids instanceof Set
+        ? [...supportedPids]
+        : [];
+    if (list.length > 0) {
+      const supported = list.map((p) => String(p).toUpperCase().replace(/^01/, ""));
+      if (!supported.includes(String(pid.pid).toUpperCase().replace(/^01/, ""))) {
+        return { ok: false, value, reason: `${label}: PID not supported by this vehicle` };
+      }
     }
   }
   const range = PLAUSIBLE_RANGES[pidKey];
@@ -121,15 +121,15 @@ export function validateLiveValue(pidKey, value, supportedPids = null) {
     return {
       ok: false,
       value,
-      reason: `${label}: ${value} ${pid.unit ?? ""} is outside the plausible range ${range.min} to ${range.max} ${pid.unit ?? ""}`.trim(),
+      reason: `${label}: ${value} ${pid.unit ?? ""} is outside the plausible range ${range.min} to ${range.max} ${pid.unit ?? ""}`,
     };
   }
   return { ok: true, value };
 }
 
 /**
- * Validate a whole poll of live values. Only values that pass are returned
- * in `valid`; everything else is listed in `rejected` with its reason, so
+ * Validate a whole poll of live values. Only valid readings end up
+ * in 'valid'; everything else is listed in 'rejected' with its reason, so
  * the UI can say plainly that the adapter sent bad data.
  */
 export function validateLiveData(values, supportedPids = null) {
@@ -195,7 +195,7 @@ const DTC_SYSTEMS = {
 /**
  * Plain-language description for a fault code. Uses the local DTC database
  * when it knows the code. For an unknown code it says only which system the
- * code belongs to and that it is not in the local database \u2014 it never
+ * code belongs to and that it is not in the local database — it never
  * invents a specific fault description.
  */
 export function describeDtc(code, lookupDtc = null) {
@@ -210,11 +210,11 @@ export function describeDtc(code, lookupDtc = null) {
 }
 
 /**
- * Compare a scan with the previous scan for the same vehicle.
- * Each scan is either an array of code strings (or { code } objects) or a
- * DiagnosticScan record with a `dtc_codes` array and a `created_date`.
- * Returns the codes that are new, cleared, and still present, and never
- * claims a comparison when there is no previous scan.
+ * Compare a scan with the previous scan for the same vehicle. Each scan is
+ * either an array of code strings, an array of objects with a code property,
+ * or a DiagnosticScan record with a dtc_codes array. Returns the codes that
+ * are new, cleared and still present. Never claims a comparison when there
+ * is no previous scan.
  */
 export function compareScans(currentScan, previousScan) {
   const codesOf = (scan) => {
