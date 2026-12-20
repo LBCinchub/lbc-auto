@@ -43,3 +43,13 @@ jobs:
 
       - name: Build the app
         run: npm run build
+
+      # Load the Deno backend entry modules with Node 22 type-stripping.
+      # This catches parse-time SyntaxErrors in the staff AI chat import
+      # graph (base44/shared/staffAssistant/*) that the scanner tests and
+      # the Vite build never load. A syntax error here fails the step.
+      # entry.ts is Deno-only (an npm: SDK import and Deno.serve), so it is
+      # covered indirectly: ownerRequest.ts is the module entry.ts imports.
+      - name: Load backend entry modules
+        run: |
+          node --input-type=module -e "await import('./base44/shared/staffAssistant/handler.ts'); await import('./base44/shared/staffAssistant/ownerRequest.ts'); console.log('Backend entry modules loaded');"

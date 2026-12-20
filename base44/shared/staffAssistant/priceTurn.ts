@@ -22,7 +22,7 @@ const QTY_RE = /\bx\s*(\d{1,2})\b|\bqty\s*(\d{1,2})\b|\b(\d{1,2})\s*(?:x|pcs?|pi
 
 export function routePrice(messages: any[]): 'current' | 'history' | null {
   const latest = messages.filter((m) => m.role === 'user').at(-1)?.content || ''; const earlierText = messages.filter((m) => m.role === 'user').slice(0, -1).map((m) => String(m.content)).join(String.fromCharCode(10));
-const hasRecordContext = parseVehicle(earlierText).used.size > 0 || /\b(invoice|invoices|estimate|estimates|repair\s+order|customer|history|records?|vehicle)\b/i.test(earlierText);
+  const hasRecordContext = parseVehicle(earlierText).used.size > 0 || /\b(invoice|invoices|estimate|estimates|repair\s+order|customer|history|records?|vehicle)\b/i.test(earlierText);
   // An explicit Price Library lookup ("price lib brake") keeps using the Shop Price Library tool.
   if (!latest || RECORD_RE.test(latest) || ESTIMATE_ASK.test(latest) || laborIntent(latest) || NOT_PRICE.test(latest) || /\bprice[\s_]*lib(rary)?\b/i.test(latest)) return null;
   if ((HISTORY_RE.test(latest) && MONEY_WORD.test(latest)) || (hasRecordContext && (/\bhow\s+much\s+did\s+(?:that|it|this)\s+cost\b/i.test(latest) || /\bwhat\s+did\s+(?:that|it|this)\s+cost\b/i.test(latest) || /\bhow\s+much\s+was\s+(?:that|it|this)\b/i.test(latest) || (!priceItems(latest).length && /\b(that|it|this|them|those)\b/i.test(latest))))) return 'history';
@@ -72,8 +72,8 @@ export async function priceTurn(ctx: any, messages: any[], mode: 'current' | 'hi
     return { reply: 'Which Part Or Service Should I Price? Name It (E.g. "Front Brake Pads On A 2015 Honda Civic") And I\'ll Check Your Saved Prices. Nothing Is Guessed.',
       staff: { tool_results: [{ label: 'Shop Price Library', module: 'Price Library', status: 'needs_input' }], read_only: true }, audit: [] };
   }
-  const latest = messages.filter((m) => m.role === 'user').at(-1)?.content || ''; const earlierText = messages.filter((m) => m.role === 'user').slice(0, -1).map((m) => String(m.content)).join(String.fromCharCode(10)); const earlierText = messages.filter((m) => m.role === 'user').slice(0, -1).map((m) => String(m.content)).join(String.fromCharCode(10));
-const hasRecordContext = parseVehicle(earlierText).used.size > 0 || /\b(invoice|invoices|estimate|estimates|repair\s+order|customer|history|records?|vehicle)\b/i.test(earlierText);
+  const latest = messages.filter((m) => m.role === 'user').at(-1)?.content || ''; const earlierText = messages.filter((m) => m.role === 'user').slice(0, -1).map((m) => String(m.content)).join(String.fromCharCode(10));
+  const hasRecordContext = parseVehicle(earlierText).used.size > 0 || /\b(invoice|invoices|estimate|estimates|repair\s+order|customer|history|records?|vehicle)\b/i.test(earlierText);
   const qm = items.length === 1 ? String(latest).match(QTY_RE) : null;
   const qty = qm ? Number(qm[1] || qm[2] || qm[3]) : null;
   const found = await Promise.all(items.map(async (it) => ({
