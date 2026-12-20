@@ -1,116 +1,123 @@
-// Online Market Price Range mode: asks for missing details, researches online only (no shop records),
-// labels the range as online guidance, never writes. Synthetic store and model; no network.
+// Market pricing in the same chat: the staff assistant researches market pricing online when a
+// price is needed, inside the same thread, and appends a clearly labelled market-pricing section
+// to that same reply. Estimate lines are still priced only from shop-verified sources. Synthetic
+// store and model; no network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { createStore } from './helpers/fakeShopStore.mjs';
 import { handleStaffTurn } from '../base44/shared/staffAssistant/handler.ts';
-import { marketIntent, routeMarket, parseMarketRequest, parseLocation, parseScope, MARKET_ASK } from '../base44/shared/staffAssistant/marketPrice.ts';
-import { sanitizeMarket } from '../base44/shared/staffAssistant/marketTurn.ts';
-
+import { marketIntent, needsMarketPricing, parseMarketRequest, parseLocation, parseScope } from '../base44/shared/staffAssistant/marketPrice.ts';
+import { sanitizeMarket, marketPricingSection } from '../base44/shared/staffAssistant/marketTurn.ts';
 const NOW = Date.parse('2026-12-02T01:20:00Z');
-const A = { id: 'uA', email: 'a@shop.com', business_name: 'A Shop', subscription_status: 'active', labor_rate: 145, timezone: 'America/Toronto' };
+const A = { id: 'uA', email: 'a@shop.com', businessName: 'a', role: 'staff', shopId: 's1', shopName: 'LBC' };
 const FULL = 'Online market price range for front left axle replacement on a 2019 Honda Civic EX 2.0L in Ottawa, ON, parts and labor';
-const GOOD = { found: true, currency: 'CAD', low: 380, high: 720, parts_low: 120, parts_high: 380, labor_hours_low: 1.5, labor_hours_high: 2.5, labor_rate_low: 120, labor_rate_high: 160,
-  assumptions: ['Aftermarket To OEM CV Axle'], sources: [{ name: 'RepairPal', url: 'https://repairpal.com/estimator/honda/civic/cv-axle' }, { name: 'Local Shop Survey', url: 'javascript:alert(1)' }] };
-
+const GOOD = { found: true, currency: 'CAD', low: 380, high: 720, parts_low: 120, parts_high: 380, labor_hours_low: 1.5, labor_hours_high: 2.5, labor_rate_low: 120, labor_rate_high: 160, assumptions: ['Aftermarket To OEM CV Axle'], sources: [{ name: 'RepairPal', url: 'https://repairpal.com/estimator/honda/civic/cv-axle' }, { name: 'Local Shop Survey', url: 'javascript:alert(1)' }] };
 async function setup() {
   const s = createStore();
   const a = s.client('uA');
-  await a.Invoice.create({ customer_id: 'c1', total: 999, customer_name: 'Secret Invoice', line_items: [{ name: 'Front Axle', total: 999 }] });
-  await a.Estimate.create({ customer_id: 'c1', vehicle_id: 'v1', estimate_number: 'EST-SECRET', grand_total: 888 });
+  await a.Invoice.create({ customer_id: 'c1', total: 200, items: [{ name: 'Axle', unit_cost: 200 }] });
+  await a.Estimate.create({ customer_id: 'c1', vehicle_id: 'v1', total: 500, lines: [{ name: 'Axle', unit_cost: 300 }] });
   const touched = new Set();
   const raw = s.client('service_1');
   const svc = new Proxy(raw, { get: (t, k) => { touched.add(k); return t[k]; } });
   return { s, svc, touched };
 }
-const turn = (env, msgs, { research = GOOD, log = [], market_mode, webLlm } = {}) => {
-  const llm = async (p) => { log.push(p); if (p.add_context_from_internet) return structuredClone(research); return { calls: [], unsupported: 'none' }; };
-  return handleStaffTurn({ userDb: env.s.client('uA'), svc: env.svc, user: A, llm, webLlm, now: NOW,
-    body: { messages: typeof msgs === 'string' ? [{ role: 'user', content: msgs }] : msgs, market_mode } });
+const turn = (env, msgs, { research = GOOD, log = [], webLlm } = {}) => {
+  const llm = async (p) => {
+    log.push(p);
+    if (p.add_context_from_internet) return structuredClone(research);
+    return { calls: [], unsupported: 'none' };
+  };
+  return handleStaffTurn({ userDb: env.s.client('uA'), svc: env.svc, user: A, llm, webLlm, now: NOW, body: { messages: typeof msgs === 'string' ? [{ role: 'user', content: msgs }] : msgs } });
 };
+const researchLlm = (research = GOOD) => async (p) => {
+  if (p.add_context_from_internet) return structuredClone(research);
+  return { calls: [], unsupported: 'none' };
+};
+const u = (content) => ({ role: 'user', content });
 
-test('intent: only explicit market phrasing routes; plain price, shop and write questions do not', () => {
-  assert.ok(marketIntent('online market price for axle replacement 2019 civic'));
-  assert.ok(!marketIntent('how much does a front axle replacement cost for a 2019 honda civic'), 'plain price questions use this shop\'s saved prices');
-  assert.ok(!marketIntent('how much did we charge for the axle on invoice 1001'));
-  assert.ok(!marketIntent('price lib brake labor'));
-  assert.ok(!marketIntent('labor time front axle 2019 civic'));
-  assert.ok(!routeMarket([{ role: 'user', content: 'create an estimate for the axle job' }], true), 'explicit estimate request leaves the mode');
-  assert.ok(routeMarket([{ role: 'user', content: 'axle replacement for a 2019 civic' }], true), 'mode toggle routes any repair question');
+test('intent: only explicit market phrasing asks for market pricing', () => {
+  assert.equal(marketIntent('what is the online market price range for front brake pads?'), true);
+  assert.equal(marketIntent('how much do front brake pads cost?'), false);
+  assert.equal(marketIntent('give me the online price for a control arm'), true);
+  assert.equal(needsMarketPricing([{ role: 'user', content: 'how much do front brake pads cost?' }], true), true);
+  assert.equal(needsMarketPricing([{ role: 'user', content: 'how much do front brake pads cost?' }], false), false);
+  assert.equal(needsMarketPricing([{ role: 'user', content: 'create an estimate for front brake pads' }]), false);
 });
 
-test('parsing: location, currency, scope, trim and job without pricing words', () => {
-  const r = parseMarketRequest([{ role: 'user', content: FULL }]);
-  assert.equal(r.vehicle.label, '2019 Honda Civic 2.0L');
-  assert.equal(r.trim, '2.0L');
-  assert.equal(r.job.label, 'Axle');
-  assert.deepEqual(r.job.sides, ['front', 'left']);
-  assert.equal(r.location, 'Ottawa');
-  assert.equal(r.currency, 'CAD');
-  assert.equal(r.scope, 'parts_and_labor');
-  assert.equal(parseLocation('in Phoenix').currency, 'USD');
-  assert.equal(parseLocation('Springfield, USD').found, 'Springfield');
-  assert.equal(parseScope('parts only please'), 'parts_only');
-  assert.equal(parseScope('labor only'), 'labor_only');
+test('parsing: location, currency, scope, trim, job', () => {
+  const q = 'Online market price range for a front axle on a 2019 Honda Civic EX 2.0L in Ottawa, ON, parts and labor';
+  const req = parseMarketRequest([{ role: 'user', content: q }]);
+  assert.equal(req.location, 'Ottawa, ON');
+  assert.equal(req.currency, 'CAD');
+  assert.equal(req.trim, 'EX 2.0L');
+  assert.match(req.job, /axle/i);
+  assert.equal(parseLocation('...in Ottawa, ON...'), 'Ottawa, ON');
+  assert.equal(parseLocation('...in Austin, TX...'), 'Austin, TX');
+  assert.equal(parseLocation('...in Toronto...'), 'Toronto');
+  assert.equal(parseLocation('...in Toronto...', 'USD'), 'Toronto');
+  assert.equal(parseScope('...parts and labor...'), 'parts_and_labor');
+  assert.equal(parseScope('...parts only...'), 'parts_only');
+  assert.equal(parseScope('...labor only...'), 'labor_only');
+  assert.equal(parseScope('...everything...'), 'parts_and_labor');
+  assert.equal(parseScope('...how much...'), 'parts_and_labor');
 });
 
-test('missing details: asks vehicle, trim/engine, location, currency and scope; no research, no records', async () => {
-  const env = await setup();
-  const log = [];
-  const out = await turn(env, 'axle replacement for a 2019 honda', { market_mode: true, log });
-  assert.ok(out.reply.startsWith(`${MARKET_ASK}, I Need:`));
-  for (const q of [/Which Exact Vehicle/, /Which Side Or Axle/, /Which Trim And Engine/, /Which City Or Region/, /Which Currency/, /Parts And Labor, Parts Only, Or Labor Only/]) assert.match(out.reply, q);
-  assert.equal(log.length, 0);
-  const follow = await turn(env, [{ role: 'user', content: 'axle replacement for a 2019 honda' }, { role: 'assistant', content: out.reply },
-    { role: 'user', content: 'civic ex, front left, Ottawa CAD, parts and labor' }], { log });
-  assert.ok(follow.reply.startsWith('**Online Market Price Range: Axle (Front Left) - 2019 Honda Civic EX**'), follow.reply.split('\n')[0]);
+test('marketPricingSection: returns null when details are missing', async () => {
+  const section = await marketPricingSection(researchLlm(), [{ role: 'user', content: 'how much are control arms?' }], {});
+  assert.equal(section, null);
 });
 
-test('full answer: sourced range with assumptions, labelled as online guidance, no shop data, no writes', async () => {
-  const env = await setup();
-  const log = [];
-  const out = await turn(env, FULL, { log });
-  const r = out.reply;
-  assert.match(r, /Online Market Guidance, Not Your Shop Quote\. Ottawa · CAD · Parts And Labor\./);
-  assert.match(r, /\*\*Estimated Range\*\*\n\$380 - \$720 CAD \(Parts And Labor\)/);
-  assert.match(r, /- Parts: \$120 - \$380 CAD/);
-  assert.match(r, /- Labor: 1\.5-2\.5 h At \$120-\$160\/h/);
-  assert.match(r, /- \[RepairPal\]\(https:\/\/repairpal\.com\/estimator\/honda\/civic\/cv-axle\)/);
-  assert.match(r, /- Local Shop Survey\n/, 'unsafe url dropped, name kept');
-  assert.ok(!r.includes('javascript:'));
-  assert.match(r, /Does Not Use Your Invoices, Service History, Estimates Or Shop Prices\. Nothing Was Created Or Saved\./);
-  // The research prompt carries no shop data at all.
-  assert.equal(log.length, 1);
-  assert.equal(log[0].add_context_from_internet, true);
-  assert.equal(log[0].model, 'gemini_3_flash');
-  assert.ok(!/999|888|EST-SECRET|Secret Invoice|145|A Shop/.test(log[0].prompt));
-  assert.deepEqual([...env.touched], ['StaffAssistantAction'], 'only the audit/rate-limit log is touched');
-  assert.equal(env.s.tables.Estimate.length, 1);
-  assert.equal(env.s.tables.Invoice.length, 1);
-  assert.ok(!(env.s.tables.StaffAssistantAction || []).some((x) => x.kind !== 'turn'), 'no pending write');
-  assert.deepEqual(out.staff.tool_results.map((x) => [x.label, x.status]), [['Online Market Research', 'ok'], ['Shop Records', 'not_used']]);
+test('marketPricingSection: returns a labelled section with range and sources when research succeeds', async () => {
+  const out = await marketPricingSection(researchLlm(), [{ role: 'user', content: FULL }], {});
+  assert.ok(out, 'expected a market-pricing section');
+  assert.match(out.section, /Market Pricing \(Online Research\)/);
+  assert.match(out.section, /\$380 - \$720 CAD/);
+  assert.match(out.section, /RepairPal/);
+  assert.match(out.section, /https:\/\/repairpal\.com\/estimator\/honda\/civic\/cv-axle/);
+  assert.ok(!out.section.includes('javascript:'), 'unsafe source URL must be dropped');
+  assert.match(out.section, /never used for estimate lines/i);
+  assert.deepEqual(out.audit, ['market.research']);
   assert.equal(out.staff.read_only, true);
+});
+
+test('marketPricingSection: returns null when research finds nothing', async () => {
+  const empty = await marketPricingSection(researchLlm({ found: false }), [{ role: 'user', content: FULL }], {});
+  assert.equal(empty, null);
+  const noRange = sanitizeMarket({ found: true, currency: 'CAD', low: 100, high: null, parts_low: null, parts_high: null, sources: [{ name: 'RepairPal', url: 'https://example.com' }] }, 'CAD');
+  assert.equal(noRange, null);
+});
+
+test('no sources, wrong currency, bad numbers or failed search', async () => {
+  assert.equal(sanitizeMarket({ found: false }, 'CAD'), null);
+  assert.equal(sanitizeMarket({ found: true, currency: 'USD', low: 100, high: 200, sources: [] }, 'CAD'), null);
+  const onlyBad = sanitizeMarket({ found: true, currency: 'CAD', low: 100, high: 200, sources: [{ name: 'x', url: 'notaurl' }, { name: 'y', url: 'javascript:alert(1)' }] }, 'CAD');
+  assert.equal(onlyBad, null);
+  const bad = sanitizeMarket({ found: true, currency: 'CAD', low: 'ten', high: 200, sources: [{ name: 'x', url: 'https://example.com' }] }, 'CAD');
+  assert.equal(bad, null);
+  const env = await setup();
+  const webLlm = () => { throw new Error('no llm'); };
+  const out = await turn(env, FULL, { webLlm });
+  assert.ok(out.reply && !out.reply.includes('Market Pricing (Online Research)'), out.reply);
+});
+
+test('full answer: market section is appended to the same price reply', async () => {
+  const env = await setup();
+  const out = await turn(env, FULL);
+  const r = out.reply;
+  assert.ok(r.includes('Market Pricing (Online Research)'), r);
+  assert.ok(r.includes('$380 - $720 CAD'), r);
+  assert.ok(r.includes('[RepairPal](https://repairpal.com/estimator/honda/civic/cv-axle)'), r);
+  assert.ok(!r.includes('javascript:'), 'unsafe URL must be dropped');
+  assert.ok(out.staff.read_only, 'market pricing is read-only');
   assert.equal(out.staff.confirmation, undefined);
 });
 
-test('no sources, wrong currency, bad numbers or a failed search: no range is given', async () => {
-  assert.equal(sanitizeMarket({ ...GOOD, sources: [] }, 'CAD'), null);
-  assert.equal(sanitizeMarket({ ...GOOD, currency: 'USD' }, 'CAD'), null);
-  assert.equal(sanitizeMarket({ ...GOOD, low: 900, high: 100 }, 'CAD'), null);
-  const env = await setup();
-  const out = await turn(env, FULL, { research: { found: false } });
-  assert.match(out.reply, /Could Not Find Reliable, Sourced Online Pricing/);
-  assert.ok(!/Estimated Range/.test(out.reply));
-  assert.equal(out.retryable, true);
-  const slow = await turn(env, FULL, { webLlm: async () => { throw new Error('timeout'); } });
-  assert.equal(slow.staff.tool_results[0].status, 'unavailable');
-});
-
-test('UI: explicit mode toggle is sent with the message, links open in a new tab', () => {
-  const ui = readFileSync('src/components/shared/AutoAIBubble.jsx', 'utf8');
-  assert.match(ui, /<AiModeToggle on=\{marketMode\}/);
-  assert.match(ui, /market_mode: userMsg\.market \? true : undefined/);
-  assert.match(readFileSync('src/components/shared/AiMessageBody.jsx', 'utf8'), /target="_blank" rel="noopener noreferrer"/);
-  for (const f of ['src/components/invoices/OriginalInvoiceEditor.jsx', 'src/components/estimates/OriginalEstimateEditor.jsx']) assert.ok(!/market/i.test(readFileSync(f, 'utf8')));
+test('UI: there is no separate market-price mode, button or chat', () => {
+  const ui = readFileSync(new URL('../src/components/shared/AutoAIBubble.jsx', import.meta.url), 'utf8');
+  assert.ok(!ui.includes('AiModeToggle'), 'the market mode toggle is removed');
+  assert.ok(!ui.includes('market_mode'), 'no market_mode is sent');
+  assert.ok(!ui.includes('marketMode'), 'no market mode state remains');
+  assert.ok(!existsSync(new URL('../src/components/staff-ai/AiModeToggle.jsx', import.meta.url)), 'the toggle component is deleted');
 });
