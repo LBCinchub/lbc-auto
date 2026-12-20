@@ -181,3 +181,142 @@ describe("messages", () => {
     assert.match(BAD_DATA_MESSAGE, /check the adapter\/connection/);
   });
 });
+// Extended scanner readings added Dec 2026 (PR #4 follow-up): battery and
+// charging, temperatures, valves, oxygen sensors / fuel trims, and parts
+// that likely need replacing. These tests pin the same rules as above:
+// plausible ranges, garbled frames and adapter error text are rejected,
+// unsupported readings are "not supported", and no health percentage is
+// ever invented.
+import {
+  NOT_SUPPORTED,
+  assessBattery,
+  assessOxygenSensors,
+  assessTemperatures,
+  assessValves,
+  buildPartRecommendations,
+  formatReading,
+  validateExtendedValue,
+} from "../src/lib/obd/extendedLiveData.js";
+import * as pidsModule from "../src/lib/obd/pids.js";
+
+function extendedPid(key) {
+  return pidsModule.LIVE_PIDS.find((pid) => pid.key === key);
+}
+
+describe("extended PIDs", () => {
+  it("decodes engine oil temperature from PID 015C", () => {
+    assert.equal(extendedPid("oil_temp").formula(150), 110);
+    assert.equal(extendedPid("oil_temp").formula(40), 0);
+  });
+
+  it("decodes EGR error, EGR commanded and EVAP purge", () => {
+    assert.equal(extendedPid("egr_commanded").formula(128), 50);
+    assert.equal(extendedPid("evap_purge").formula(255), 100);
+    assert.ok(Math.abs(extendedPid("egr_error").formula(127) - -0.4) < 0.05);
+  });
+
+  it("decodes Bank 2 fuel trims and O2 sensors", () => {
+    assert.equal(extendedPid("stft_b2").formula(128), 0);
+    assert.equal(extendedPid("o2_b2s1").formula(180), 0.9);
+  });
+});
+
+describe("validateExtendedValue", () => {
+  it("accepts an in-range extended reading from a valid frame", () => {
+    assert.deepEqual(validateExtendedValue("oil_temp", 90, "41 5C 82", new Set()), { valid: true });
+    assert.deepEqual(validateExtendedValue("evap_purge", 40, "41 2E 66", new Set()), { valid: true });
+  });
+
+  it("rejects extended readings outside their plausible range", () => {
+    assert.equal(validateExtendedValue("oil_temp", 250, "41 5C FF", new Set()).valid, false);
+    assert.equal(validateExtendedValue("egr_error", 150, "41 2D FF", new Set()).valid, false);
+    assert.equal(validateExtendedValue("o2_b2s1", 2.0, "41 16 FF", new Set()).valid, false);
+  });
+
+  it("rejects adapter error text and garbled frames for new PIDs", () => {
+    assert.equal(validateExtendedValue("oil_temp", 90, "NO DATA", new Set()).valid, false);
+    assert.equal(validateExtendedValue("oil_temp", 90, "ZZ ZZ ZZ", new Set()).valid, false);
+    assert.equal(validateExtendedValue("egr_error", 0, "?", new Set()).valid, false);
+  });
+});
+
+describe("assessBattery", () => {
+  it("flags a low resting voltage as a battery problem, without a percentage", () => {
+    const result = assessBattery({ battery: 11.4 });
+    assert.equal(result.status, "attention");
+    assert.equal(result.part, "Battery");
+    assert.match(result.summary, /11\.4/);
+    assert.doesNotMatch(`${result.summary} ${result.detail}`, /%/);
+  });
+
+  it("flags low charging voltage with the engine running as an alternator problem", () => {
+    const result = assessBattery({ battery: 12.9, rpm: 800 });
+    assert.equal(result.status, "attention");
+    assert.equal(result.part, "Alternator");
+  });
+
+  it("accepts a normal charging voltage with the engine running", () => {
+    assert.equal(assessBattery({ battery: 14.2, rpm: 800 }).status, "ok");
+  });
+
+  it("reports not supported when no battery voltage was returned", () => {
+    assert.equal(assessBattery({}).status, NOT_SUPPORTED);
+  });
+
+  it("only assesses cranking when a cranking reading was captured", () => {
+    assert.match(assessBattery({ battery: 12.7 }).cranking, /not captured/);
+    const weak = assessBattery({ battery: 12.7, crankingVoltage: 9.0 });
+    assert.equal(weak.part, "Battery");
+    assert.match(weak.cranking, /9/);
+  });
+});
+
+describe("buildPartRecommendations", () => {
+  it("names the battery, alternator, oxygen sensor, EGR valve and thermostat from real readings", () => {
+    const parts = (readings) => buildPartRecommendations(readings).map((item) => item.part);
+    assert.deepEqual(parts({ battery: 11.4 }), ["Battery"]);
+    assert.deepEqual(parts({ battery: 12.9, rpm: 800 }), ["Alternator"]);
+    assert.ok(parts({ stft_b1: 30 }).some((part) => part.startsWith("Oxygen sensor")));
+    assert.deepEqual(parts({ egr_error: 45 }), ["EGR valve"]);
+    assert.deepEqual(parts({ coolant: 125 }), ["Thermostat"]);
+  });
+
+  it("states the reading behind each recommendation", () => {
+    const [item] = buildPartRecommendations({ battery: 11.4 });
+    assert.match(item.reading, /11\.4 V/);
+    assert.match(item.recommendation, /load-tested/);
+  });
+
+  it("recommends nothing when every reading is normal", () => {
+    assert.deepEqual(
+      buildPartRecommendations({ battery: 12.7, coolant: 90, stft_b1: 2, ltft_b1: -3, o2_b1s1: 0.7 }),
+      [],
+    );
+  });
+});
+
+describe("temperatures, valves and oxygen sensors", () => {
+  it("shows transmission temperature and variable valve timing as not supported", () => {
+    const temperatures = assessTemperatures({ coolant: 90, intake_temp: 25, oil_temp: 95 });
+    assert.equal(temperatures.find((item) => item.key === "transmission_temp").status, NOT_SUPPORTED);
+    assert.equal(assessValves({}).find((item) => item.key === "vvt").status, NOT_SUPPORTED);
+  });
+
+  it("flags a very hot coolant temperature and a large EGR error", () => {
+    assert.equal(assessTemperatures({ coolant: 125 })[0].status, "attention");
+    assert.equal(assessValves({ egr_error: 40 })[1].status, "attention");
+  });
+
+  it("notes an oxygen sensor sitting near 0.45 V and a large fuel trim", () => {
+    const stuck = assessOxygenSensors({ o2_b1s1: 0.45 });
+    assert.equal(stuck.sensors[0].status, "attention");
+    const rich = assessOxygenSensors({ o2_b1s1: 0.7, ltft_b1: 30 });
+    assert.equal(rich.fuelTrimStatus, "attention");
+    assert.equal(assessOxygenSensors({ o2_b1s1: 0.7, ltft_b1: 3 }).fuelTrimStatus, "ok");
+  });
+
+  it("formats missing readings as not supported", () => {
+    assert.equal(formatReading(null, "V"), NOT_SUPPORTED);
+    assert.equal(formatReading(14.2, "V"), "14.2 V");
+  });
+});
