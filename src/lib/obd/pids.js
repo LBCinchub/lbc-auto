@@ -137,3 +137,7 @@ checkAlerts = function checkAlertsExtended(values) {
   }
   return alerts;
 };
+// Note: engine oil temperature is PID 015C, which EV_PIDS also uses for
+// the hybrid system status. On hybrid/EV vehicles the same PID is therefore
+// read as hybrid status, so oil temperature is not reliable there; filtering
+// oil_temp out for EV/hybrid vehicles in LiveDataMode is a follow-up.
