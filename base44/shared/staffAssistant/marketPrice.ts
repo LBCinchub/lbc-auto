@@ -1,40 +1,36 @@
-// Online Market Price Range: intent routing and request parsing (pure, no data access).
-// This mode never reads shop invoices, history, estimates or prices, and never writes.
+// Online Market Price Range: intent detection and request parsing (pure, no data access).
+// There is no separate market-price mode or chat. Market pricing is researched
+// online in the same staff chat thread, alongside the shop price, whenever a
+// price is needed. Market pricing is reported as market pricing only: it never
+// sets an estimate line, and this file never reads shop invoices, history,
+// estimates or prices, and never writes.
 import { parseVehicle, parseJob, missingQuestions, stripInstructions, VIN_RE, MAKES } from './laborTime.ts';
 import { laborThread } from './laborTurn.ts';
 export const MARKET_ASK = 'For An Online Market Price Range';
 const EXPLICIT_RE = /\b(online|market)\s+(market\s+)?(price|prices|pricing|cost|costs|rate|rates)\b|\bmarket\s+(price\s+)?range\b|\bgoing\s+rates?\b|\baverage\s+(price|cost)s?\b/i;
 const WRITE_RE = /\b(create|make|write|save|draft|build|send|book)\b[^.?!]*\b(estimate|quote|invoice|order|appointment)s?\b/i;
-const FOLLOW_UP_BLOCK = /\b(show|list|create|make|write|save|unpaid|invoices?|appointments?|customers?|estimates?|orders?)\b/i;
-
 export function marketIntent(t: string) {
   const s = String(t || '');
   if (WRITE_RE.test(s)) return false;
-  // Web research only when asked for by name (or the Market toggle). A plain "how much for X" is a
-  // question about THIS shop's prices and goes to the shop price turn, never to the web.
+  // Web research only when asked for by name. A plain "how much for X" is a
+  // question about THIS shop's prices and is answered from shop-verified
+  // sources, with market pricing added in the same reply as a labelled
+  // market-pricing section — never as an estimate line.
   return EXPLICIT_RE.test(s);
 }
-
-const ESTIMATE_RE = /\b(create|make|write|build|prepare|start)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(estimate|quote)\b/i;
-const PRICE_QUESTION = /\b(?:how much|price|cost|pricing|what(?:'s| is) (?:the )?(?:price|cost))\b/i;
-
-export function routeMarket(messages: any[], modeOn = false) {
+// Whether market pricing should be researched online in this same chat
+// thread. There is no toggle and no separate mode: it is researched when the
+// owner asks for it by name, or whenever a price is being answered in this
+// thread. An explicit write (estimate, quote, invoice, order, appointment)
+// stays in the confirmed write flow and gets no market research bolted on.
+export function needsMarketPricing(messages: any[], priceAnswered = false) {
   const latest = messages.filter((m) => m.role === 'user').at(-1)?.content || '';
-  if (WRITE_RE.test(latest)) return false; // an explicit estimate request goes to the confirmed write flow
-  if (modeOn || marketIntent(latest)) return true;
-  const thread = laborThread(messages, MARKET_ASK);
-  if (thread.length > 1 && latest.split(/\s+/).length <= 20 && !FOLLOW_UP_BLOCK.test(latest)) return true;
-  // Pricing a job for an estimate: a short follow-up price question in an estimate
-  // thread is a market-pricing question too, even when the owner did not repeat
-  // "online"/"market" in that message. The market range is reported in the reply;
-  // estimate lines are still priced only from shop-verified sources.
-  const earlierUsers = messages.filter((m) => m.role === 'user').slice(0, -1);
-  const estimateThread = earlierUsers.some((m) => ESTIMATE_RE.test(m.content || ''));
-  return estimateThread && PRICE_QUESTION.test(latest) && latest.split(/\s+/).length <= 20 && !FOLLOW_UP_BLOCK.test(latest);
+  if (WRITE_RE.test(latest)) return false;
+  if (marketIntent(latest)) return true;
+  return priceAnswered;
 }
-
 const TRIM_RE = /\b(base|lx|ex|ex-l|exl|si|dx|se|le|xle|xse|sport|limited|touring|sx|gt|gts|sl|sv|sr|platinum|lariat|xl|xlt|denali|lt|ls|ltz|premier|rs|ss|sel|titanium|st|laredo|overland|trailhawk|rubicon|sahara|trd|hybrid|awd|4wd|fwd|4x4)\b/i;
-const UNSURE_RE = /\b(not\s+sure|unsure|unknown|don'?t\s+know|any\s+trim|no\s+idea)\b/i;
+const UNSURE_RE = /\b(not\s+sure|unsure|unknown|don't\s+know|any\s+trim|no\s+idea)\b/i;
 const CUR_RE = /\b(cad|usd|eur|gbp|aud)\b|(c\$|ca\$|us\$|£|€)|\b(canadian|us|american|australian)\s+dollars?\b/i;
 const CUR_MAP: Record<string, string> = { cad: 'CAD', usd: 'USD', eur: 'EUR', gbp: 'GBP', aud: 'AUD', 'c$': 'CAD', 'ca$': 'CAD', 'us$': 'USD', '£': 'GBP', '€': 'EUR', canadian: 'CAD', us: 'USD', american: 'USD', australian: 'AUD' };
 const CA = 'canada|ontario|quebec|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|prince edward island|toronto|ottawa|montreal|vancouver|calgary|edmonton|winnipeg|halifax|hamilton|mississauga|kingston|gatineau|london ontario|quebec city|regina|saskatoon|victoria|windsor|brampton|oshawa|barrie|sudbury';
@@ -67,7 +63,7 @@ export function parseScope(text: string): 'parts_and_labor' | 'parts_only' | 'la
   const t = String(text || '');
   if (/\b(labou?r\s+only|only\s+(the\s+)?labou?r|just\s+(the\s+)?labou?r|no\s+parts|customer\s+(supplies|brings)\s+parts)\b/i.test(t)) return 'labor_only';
   if (/\b(parts?\s+only|only\s+(the\s+)?parts?|just\s+(the\s+)?parts?|no\s+labou?r|diy)\b/i.test(t)) return 'parts_only';
-  if (/\bparts\s*(and|&|\+|with|plus)\s*labou?r\b|\blabou?r\s*(and|&|\+|with|plus)\s*parts\b|\b(both|all)[\s-]*in|installed|out[\s-]*the[\s-]*door)\b/i.test(t)) return 'parts_and_labor';
+  if (/\bparts\s*(and|&|\+|with|plus)\s*labou?r\b|\blabou?r\s*(and|&|\+|with|plus)\s*parts\b|\b(both|all)[\s-]*(in|installed|out|door|the)[\s-]*door)\b/i.test(t)) return 'parts_and_labor';
   return '';
 }
 export const SCOPE_LABEL = { parts_and_labor: 'Parts And Labor', parts_only: 'Parts Only', labor_only: 'Labor Only' } as const;
@@ -81,8 +77,7 @@ export function parseMarketRequest(messages: any[]) {
   const vehicle = parseVehicle(text);
   const loc = parseLocation(raw);
   const trim = vehicle.engine || raw.match(TRIM_RE)?.[1]?.toUpperCase() || (VIN_RE.test(raw) ? 'By VIN' : '') || (UNSURE_RE.test(raw) ? 'Not Specified' : '');
-  const scrub = (s: string) => stripInstructions(s).replace(loc.found ? new RegExp(loc.found.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi') : /$^/, ' ')
-    .replace(new RegExp(TRIM_RE.source, 'gi'), ' ').replace(POSTAL_RE, ' ').replace(ASK_WORDS, ' ');
+  const scrub = (s: string) => stripInstructions(s).replace(loc.found ? new RegExp(loc.found.replace(/[. *+?^${}()|[\]\\]/g, '\\$&'), 'gi') : /$^/, '').replace(new RegExp(TRIM_RE.source, 'gi'), '').replace(POSTAL_RE, '').replace(ASK_WORDS, '');
   // The repair comes from the first message that names one; follow-ups only add details.
   let job = parseJob(scrub(thread[0] || ''), vehicle.used);
   if (!job.complete) job = parseJob(scrub(text), vehicle.used);
@@ -99,7 +94,7 @@ export function parseMarketRequest(messages: any[]) {
 const pick = (j: any) => (j.sides.length ? { sides: j.sides, needsSide: false } : {});
 export function marketQuestions(req: any) {
   const q = missingQuestions(req.vehicle, req.job);
-  if (!req.trim) q.push('Which Trim And Engine? (E.g. EX 2.0L), Or Say "Not Sure".');
+  if (!req.trim) q.push('Which Trim And Engine? (E.g. EX 2.0L, Or Say "Not Sure".');
   if (!req.location) q.push('Which City Or Region? (E.g. Ottawa, ON) Prices Vary By Location.');
   if (!req.currency) q.push('Which Currency? (E.g. CAD Or USD)');
   if (!req.scope) q.push('Should The Range Include Parts And Labor, Parts Only, Or Labor Only?');
