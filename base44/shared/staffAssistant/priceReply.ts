@@ -44,7 +44,7 @@ export function priceReply({ mode, found, vehicle, vehicleFrom, fromEarlier, qty
   }
   if (laborRate !== undefined) out.push('', laborRate != null ? `Shop Labor Rate: ${$(laborRate)}/Hr (Settings). That Is A Rate, Not Hours.` : 'Shop Labor Rate: Not Set In Settings.');
   if (mode === 'current') out.push('Labor Hours: Not Verified Here. Ask "Labor Time For ..." To Check Your Shop History.');
-  out.push('', 'No Supplier Catalog Or Licensed Labor Guide Is Connected, So Supplier Quotes And Book Hours Are Not Included. Saved Prices Are Not Vehicle-Specific; Fitment Not Verified. For An Online Market Range, Ask "Online Market Price For ..."');
+  out.push('', 'No Supplier Catalog Or Licensed Labor Guide Is Connected, So Supplier Quotes And Book Hours Are Not Included. Saved Prices Are Not Vehicle-Specific; Fitment Not Verified. Market Pricing Is Researched Online And Added To This Same Reply, Labelled As Market Pricing, When A Price Is Needed. Estimate Lines Are Still Priced Only From Shop-Verified Sources.');
   const asks: string[] = [];
   if (missing.length) asks.push(`What Price Should I Use For ${missing.join(', ')}? (Or Add It To Your Price Library.) Prices Are Never Guessed.`);
   if (!vehicle.complete && mode === 'current') asks.push('Which Vehicle? Give Year, Make And Model So Fitment And Labor Can Be Checked.');
