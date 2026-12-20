@@ -1,6 +1,6 @@
 // Staff assistant turn: plan (no data) -> validate -> run tenant-scoped reads or prepare a write
 // preview -> compose. Writes execute only through a confirmed server-bound action.
-import { ToolError, resolveStaffScope, todayIn, shopNow, shopIdentity, withTimeout } from './scope.ts';
+import { ToolError, resolveStaffScope, todayIn, shopIdentity } from './scope.ts';
 import { NeedsInput, pageHint } from './resolve.ts';
 import { CAPABILITIES, UNSUPPORTED } from './registry.ts';
 import { planTools } from './planner.ts';
@@ -22,13 +22,10 @@ import { routePrice, priceTurn } from './priceTurn.ts';
 const HISTORY_TOOLS = new Set(['invoices.get', 'invoices.list', 'customers.balance', 'vehicles.history', 'reports.summary']);
 const RECORD_ASK = /\b(inv|est|ro)-[a-z0-9]|\b(invoices?|bills?|balances?|owe[sd]?|owing|unpaid|overdue|outstanding|due|receivables?|accounts?|statements?|spen[dt]|paid|pay(ment)?s?|charged?|history|records?|service[ds]?|visits?|last\s+time|previous(ly)?|before|totals?|revenue|money|summar(y|ies|i[sz]e)|reports?|collected|sales|made|earn(ed|ings)?|expenses?|this\s+(month|week|year|one|doc(ument)?)|today|yesterday|done\s+on|work\s+done|mileage|details?|lines?|items?)\b/i;
 
-// An explicit "create/make an estimate" must never be answered from the cache of
-// shop records and would wrongly say there is no estimate. It goes to the write flow.
+// An explicit "create/make an estimate" must never fall through to general advice (which has no shop records and would wrongly say there is no data).
 const ESTIMATE_ASK = /\b(create|make|write|build|prepare|start)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(estimate|quote)\b/i;
 
-// The vehicle/customer context from earlier messages in this thread, so a
-// follow-up ("how much for that?", "what about the rotors?", "again") keeps
-// the vehicle, customer, job and phone the owner already gave.
+// The vehicle/customer context carried across turns: the phone chip, the vehicle (year + make + model), a document reference and the job/part named anywhere in the last messages, so a follow-up that says "that vehicle", "it" or "again" still resolves to the same records instead of starting over.
 const VEHICLE_DESCRIPTOR = /\b(?:19|20)\d{2}\s+[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z][A-Za-z0-9-]*){0,2}/;
 const DOCUMENT_REF = /\b(?:inv|ro|est|quote)-?[a-z0-9]{2,}\b/i;
 const FOLLOW_UP_REF = /\b(?:that|this|it|its|same|those|these)\b|\bagain\b|\b(?:the|those)\s+(?:rotors?|brakes?|pads?|discs?|calipers?|control\s+arms?|tires?|tyres?|belts?|batter(?:y|ies)|alternator|starter|shocks?|struts?|exhaust|radiator|engine|transmission)\b/i;
@@ -50,7 +47,7 @@ export function resolveFollowUpContext(messages: any[]) {
 }
 
 const RATE_PER_MIN = 20;
-const safePath = (p: any) => (typeof p === 'string' && /^\/[A-Za-z0-9\/_-]{0,80}$/.test(p) ? p : '');
+const safePath = (p: any) => (typeof p === 'string' && /^\/[A-Za-z0-9/_-]{0,80}$/.test(p) ? p : '');
 const sanitize = (msgs: any) => (Array.isArray(msgs) ? msgs : [])
   .filter((m: any) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
   .slice(-8).map((m: any) => ({ role: m.role, content: m.content.slice(0, 2000) }));
@@ -238,7 +235,7 @@ async function staffTurn({ userDb, svc, llm, webLlm, body, scope, now = Date.now
   if (results.every((r: any) => r.status === 'needs_input')) {
     return { reply: results[0].message, staff: { tool_results: results.map((r: any) => ({ label: r.label, module: r.module, status: r.status })), read_only: true } };
   }
-  // A slow, failed or empty summary still returns what was checked, with a read-only retry.
+  // A slow, failed or empty summary still returns what was checked, with a read-only Retry.
   const reply = replyText(await Promise.resolve(llm({ prompt: composePrompt(messages, results, scope) })).catch((e: any) => { console.error('staff compose failed', e?.code || e?.name); return ''; }));
   const links = results.flatMap((r: any) => (r.items || []).flatMap((x: any) => [itemLink(x), itemLink(x?.customer), itemLink(x?.vehicle)])).filter(Boolean).slice(0, 5);
   const out = {
