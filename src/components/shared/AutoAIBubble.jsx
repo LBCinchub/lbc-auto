@@ -30,7 +30,7 @@ const DETAIL_BOTTOM = 108;
 const HEADER_HEIGHT = 56;
 // Reserve space above the keyboard only when it is taller than the bubble itself.
 const KBD_RESERVE = 36;
-const HISTORY_WINDOW = 6;
+// Only the most recent turns are sent to the assistant, so an earlier customer's vehicle cannot bleed into a new question. const HISTORY_WINDOW = 12;
 // Open on a user tap, not on a hover or on focus.
 const LAUNCHER_ONLY = true;
 // Chat history is kept in this browser so a page reload does not wipe the conversation.
@@ -199,7 +199,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
 
       const payload = {
         mode: "owner",
-        messages: history.map((m) => ({ role: m.role, content: m.content })),
+        messages: toHistory(history),
         vehicle: vehicle || "",
         description: description || "",
         page: location.pathname,
@@ -274,7 +274,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
             onUnmountAutoFocus={(e) => { e.preventDefault(); returnFocusRef.current?.focus?.({ preventScroll: true }); }}>
             <div className="lbc-ai-panel" role="dialog" aria-label="LBC Auto AI Chat" aria-modal="false"
               onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); } }}>
-              <AiChatHeader shop={shop} onMinimize={() => setOpen(false)} />
+              <AiChatHeader shop={shop} onMinimize={() => setOpen(false)} onNewChat={() => { try { localStorage.removeItem(CHAT_KEY); } catch { /* storage unavailable */ } setMessages([]); setInput(""); }} />
               {/* Messages: the only scroller in the panel */}
               <div className="lbc-ai-messages" ref={listRef} onScroll={handleListScroll} aria-live="off">
                 {messages.length === 0 && <AiEmptyState vehicle={vehicle} pathname={location.pathname} onAsk={(q) => sendMessage(q)} />}
