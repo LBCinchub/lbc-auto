@@ -10,10 +10,7 @@
 // from a standard OBD-II adapter and are always reported as not supported:
 // transmission fluid temperature and variable valve timing angle. They are
 // listed explicitly below (NO_STANDARD_PID_READINGS) so the UI can say so
-// plainly instead of guessing. Engine oil temperature uses the standard
-// Mode 01 PID 015C. Note PID 015C is already used in pids.js for the
-// hybrid-system status on hybrid/EV vehicles, so oil temperature is only
-// polled for non-hybrid vehicles (see LiveDataMode).
+
 //
 // Battery health is never given as a percentage. The assessment below is
 // only a plain-language reading of the measured control-module voltage
@@ -445,3 +442,8 @@ export function buildPartRecommendations(readings = {}) {
   }
   return recommendations;
 }
+// Note: engine oil temperature is Mode 01 PID 015C, which EV_PIDS in
+// pids.js also uses for the hybrid system status. On hybrid/EV vehicles
+// the same PID is therefore read as hybrid status, so oil temperature is
+// not reliable there; filtering oil_temp out for EV/hybrid vehicles in
+// LiveDataMode is a follow-up.
