@@ -1,21 +1,21 @@
 // Text for the price turn. Every figure names its source; history is always dated and marked
 // "Not A Current Price"; missing prices are asked for, never filled in.
-
 const $ = (n: number) => `$${(Number(n) || 0).toFixed(2)}`;
 
 function currentLines(f: any, qty: number | null) {
-  const lib = f.library.rows.filter((x: any) => x.last_unit_price > 0).slice(0, 3);
-  const inv = f.inventory.rows.slice(0, 2);
-  const lines: string[] = [];
-  for (const r of lib) {
-    if (r.type === 'labor') lines.push(`- ${r.item_name} — ${$(r.last_unit_price)}/Hr · ${r.last_used_at || 'Undated'} · Saved In Your Price Library (Last Used Rate). Hours Not Included.`);
-    else lines.push(`- ${r.item_name} — ${$(r.last_unit_price)}${qty ? ` × ${qty} = ${$(r.last_unit_price * qty)}` : ''} · ${r.last_used_at || 'Undated'} · Saved In Your Price Library (Last Used Price).`);
+  const out: string[] = [];
+  for (const r of f.library.rows.filter((x: any) => x.last_unit_price > 0).slice(0, 3)) {
+    out.push(r.type === 'labor'
+      ? `- ${r.item_name} (Labor): ${$(r.last_unit_price)}/Hr · Saved In Your Price Library (Last Used Rate). Hours Not Included.`
+      : `- ${r.item_name} (Part): ${$(r.last_unit_price)} Each${qty ? ` · Qty ${qty} = ${$(r.last_unit_price * qty)} Before Tax` : ''} · Saved In Your Price Library (Last Used Price).`);
   }
-  for (const p of inv) lines.push(`- ${p.name}${p.part_number ? ` (${p.part_number})` : ''} — ${$(p.sale_price)} · Inventory Sale Price. Your Unit Cost Is Not Shown In Chat.`);
-  return lines;
+  for (const p of f.inventory.rows.slice(0, 2)) {
+    out.push(`- ${p.name}${p.part_number ? ` (${p.part_number})` : ''}: Retail ${$(p.sale_price)} Each${qty ? ` · Qty ${qty} = ${$(p.sale_price * qty)} Before Tax` : ''} · Inventory Sale Price${p.quantity != null ? `, ${p.quantity} On Hand` : ''}. Your Unit Cost Is Not Shown In Chat.`);
+  }
+  return out;
 }
 
-const histLine = (h: any) => `- ${h.date || 'Undated'} · ${h.invoice_number || 'Invoice'}: ${h.name}${h.type ? ` (${h.type === 'labor' ? 'Labor' : 'Part'})` : ''} ${h.quantity} × $${h.unit_price}${h.type === 'labor' ? '/Hr' : ''}${h.customer_name ? ` · ${h.customer_name}` : ''}${h.vehicle_info ? `, ${h.vehicle_info}` : ''}`;
+const histLine = (h: any) => `- ${h.date || 'Undated'} · ${h.invoice_number || 'Invoice'}: ${h.name}${h.type ? ` (${h.type === 'labor' ? 'Labor' : 'Part'})` : ''} ${h.quantity} × ${$(h.unit_price)}${h.type === 'labor' ? '/Hr' : ''}${h.customer_name ? ` · ${h.customer_name}` : ''}${h.vehicle_info ? `, ${h.vehicle_info}` : ''}`;
 
 export function priceReply({ mode, found, vehicle, vehicleFrom, fromEarlier, qty, laborRate }: any) {
   const head = mode === 'history' ? 'Past Charges' : 'Price Check';
@@ -30,7 +30,7 @@ export function priceReply({ mode, found, vehicle, vehicleFrom, fromEarlier, qty
       out.push('', 'From Your Past Invoices (Historical, Not A Current Price):');
       if (f.history.rows.length) out.push(...f.history.rows.slice(0, 3).map(histLine));
       else out.push(f.history.status === 'unavailable' ? 'Your Past Invoices Could Not Be Checked Right Now.' : 'No Past Invoice In Your Shop Has This Item.');
-      if (cur.length) out.push('', 'Current Saved Prices (For Comparison):', ...cur);
+      if (cur.length) out.push('', 'Current Saved Price (For Comparison):', ...cur);
       continue;
     }
     out.push('', 'Current Saved Prices (Your Shop):');
