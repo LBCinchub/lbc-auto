@@ -81,3 +81,63 @@ export function isLikelyHybrid(vehicle) {
   const hybridModels = ['prius', ' rav4 hybrid', ' camry hybrid', ' accord hybrid', ' highlander hybrid', ' ioniq', ' niro', ' prime'];
   return hybridModels.some(m => desc.includes(m));
 }
+// Extended scanner PIDs (Dec 2026, PR #4 follow-up): Bank 2 fuel trims and
+// O2 sensors, EGR commanded/error, EVAP purge and engine oil temperature.
+// Appended here so the existing LIVE_PIDS list is untouched. LIVE_PIDS is
+
+LIVE_PIDS.push(
+  { pid: '0108', key: 'stft_b2', name: 'Short Term Fuel Trim Bank 2', unit: '%', min: -100, max: 100, formula: (a) => +(((a - 128) * 100) / 128).toFixed(1) },
+  { pid: '0109', key: 'ltft_b2', name: 'Long Term Fuel Trim Bank 2', unit: '%', min: -100, max: 100, formula: (a) => +(((a - 128) * 100) / 128).toFixed(1) },
+  { pid: '0116', key: 'o2_b2s1', name: 'O2 Sensor Bank 2 Sensor 1', unit: 'V', min: 0, max: 1.275, warn: 0.9, crit: 1.1, formula: (a) => +(a * 0.005).toFixed(3) },
+  { pid: '0117', key: 'o2_b2s2', name: 'O2 Sensor Bank 2 Sensor 2', unit: 'V', min: 0, max: 1.275, warn: 0.9, crit: 1.1, formula: (a) => +(a * 0.005).toFixed(3) },
+  { pid: '012C', key: 'egr_commanded', name: 'EGR Commanded', unit: '%', min: 0, max: 100, formula: (a) => Math.round((a * 100) / 255) },
+  { pid: '012D', key: 'egr_error', name: 'EGR Error', unit: '%', min: -100, max: 100, warn: 30, crit: 50, warnLow: -30, critLow: -50, formula: (a) => +(((a * 100) / 127.5) - 100).toFixed(1) },
+  { pid: '012E', key: 'evap_purge', name: 'EVAP Purge', unit: '%', min: 0, max: 100, formula: (a) => Math.round((a * 100) / 255) },
+  { pid: '015C', key: 'oil_temp', name: 'Engine Oil Temperature', unit: '°C', min: -40, max: 180, warn: 140, crit: 160, formula: (a) => a - 40 },
+);
+
+// Extended alerts (Dec 2026, PR #4 follow-up): part-replacement
+// recommendations for the new readings — battery/charging, oil
+// temperature, EGR and oxygen sensors / fuel trims. checkAlerts is extended
+// here, at the end of this file, so the new alerts appear in LiveDataMode's
+// existing Alerts section without touching that component. The same
+// thresholds live in extendedLiveData.js (buildPartRecommendations) and are
+// covered by tests there. Only new alerts are added; the base alerts above
+// already cover coolant temperature and a critically low battery.
+const baseCheckAlerts = checkAlerts;
+checkAlerts = function checkAlertsExtended(values) {
+  const alerts = baseCheckAlerts(values);
+  const valueOf = (key) => (values && values[key] ? values[key].value : undefined);
+  const battery = valueOf('battery');
+  const rpm = valueOf('rpm');
+  if (battery != null && rpm != null && rpm > 0 && battery < 13.5) {
+    alerts.push({ level: 'critical', message: `Alternator may need replacing — charging voltage ${battery} V with the engine running (normal 13.5-14.8 V). Have the alternator and charging system checked.` });
+  }
+  if (battery != null && rpm != null && rpm > 0 && battery > 14.8) {
+    alerts.push({ level: 'critical', message: `Charging system may be overcharging — charging voltage ${battery} V with the engine running. Have the alternator and voltage regulator checked.` });
+  }
+  if (battery != null && (rpm == null || rpm === 0) && battery < 12.0 && battery >= 11.0) {
+    alerts.push({ level: 'critical', message: `Battery may need replacing — battery voltage ${battery} V with the engine off. Have the battery load-tested.` });
+  }
+  const oil = valueOf('oil_temp');
+  if (oil != null && oil > 160) {
+    alerts.push({ level: 'critical', message: `Engine oil temperature is very high at ${oil} °C. Have the engine oil and oil cooling checked.` });
+  }
+  const egrError = valueOf('egr_error');
+  if (egrError != null && Math.abs(egrError) > 30) {
+    alerts.push({ level: 'critical', message: `EGR valve may need replacing — EGR error is ${egrError}%. The EGR valve is not following its command.` });
+  }
+  const trims = ['stft_b1', 'ltft_b1', 'stft_b2', 'ltft_b2'].map(valueOf).filter((v) => v != null);
+  const worstTrim = trims.reduce((worst, v) => (Math.abs(v) > Math.abs(worst) ? v : worst), 0);
+  const sensors = ['o2_b1s1', 'o2_b1s2', 'o2_b2s1', 'o2_b2s2'].map((key) => ({ key, value: valueOf(key) })).filter((sensor) => sensor.value != null);
+  const badSensor = sensors.find((sensor) => sensor.value < 0.1 || sensor.value > 0.9 || (sensor.value >= 0.44 && sensor.value <= 0.46));
+  if (badSensor || Math.abs(worstTrim) > 25) {
+    const reading = badSensor ? `oxygen sensor ${badSensor.key} voltage ${badSensor.value} V` : `fuel trim ${worstTrim}%`;
+    alerts.push({ level: 'critical', message: `Oxygen sensor may need replacing — ${reading}. Have the oxygen sensor checked.` });
+  }
+  return alerts;
+};
+// Note: engine oil temperature is PID 015C, which EV_PIDS also uses for
+// the hybrid system status. On hybrid/EV vehicles the same PID is therefore
+// read as hybrid status, so oil temperature is not reliable there; filtering
+// oil_temp out for EV/hybrid vehicles in LiveDataMode is a follow-up.
