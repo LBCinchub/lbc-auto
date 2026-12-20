@@ -30,7 +30,9 @@ export async function resolveCustomer(ctx: any, a: any) {
     if (rows.length) throw new NeedsInput([`${rows.length} customers in your shop match "${shown}". Which one?${rows.length > 6 ? ' (Showing 6: add a phone number to narrow it.)' : ''}`], customerLabels(rows.slice(0, 6)));
     const how = [searched.email && 'email', searched.phone && 'phone', searched.tokens.length && 'name'].filter(Boolean).join(' / ') || 'name';
     if (suggestions.length) throw new NeedsInput([`No customer in your shop exactly matches "${shown}" (checked ${how}). Did you mean one of these?`], customerLabels(suggestions));
-    throw new NeedsInput([`Missing customer: no customer matching "${shown}" is saved in your shop (checked ${how}). Check the spelling, try their phone number, or add the customer first.`]);
+    const typedPhone = withTypedPhone(ctx, String(asked));
+    const createHint = typedPhone ? ` No profile matches phone ${typedPhone} — reply with the customer's name and a new profile will be created with that phone number.` : '';
+    throw new NeedsInput([`Missing customer: no customer matching "${shown}" is saved in your shop (checked ${how}).${createHint} Check the spelling, try their phone number, or add the customer first.`]);
   }
   const hint = ctx.page;
   if (hint?.entity === 'Customer') return getOwned(ctx.svc, 'Customer', hint.id, ctx.scope, 'Customer');
@@ -48,9 +50,12 @@ export async function resolveVehicle(ctx: any, customer: any, a: any) {
   const hay = (x: any) => ` ${normName(`${vLabel(x)} ${x.vin || ''} ${x.license_plate || ''} ${vTag(x)}`)} `;
   const words = normName(a.vehicle).split(' ').filter(Boolean);
   let hits = mine.filter((x: any) => words.every((w) => hay(x).includes(w)));
-  // A tapped vehicle chip / a vehicle named only in the latest message.
+  // A tapped vehicle chip / a vehicle named in the latest message, or in an earlier
+  // message of the same thread: a follow-up ("that vehicle", "it") refers to the vehicle
+  // established earlier, not only to the latest message. ctx.userText holds the recent
+  // user messages; fall back to the latest message when it is not set.
   if (hits.length !== 1) {
-    const said = ` ${normName(ctx.latestUser)} `;
+    const said = ` ${normName(ctx.userText || ctx.latestUser)} `;
     const named = mine.filter((x: any) => { const w = normName(`${vLabel(x)} ${vTag(x)}`).split(' ').filter(Boolean); return w.length > 0 && w.every((t) => said.includes(` ${t} `)); });
     if (named.length === 1) hits = named;
   }
