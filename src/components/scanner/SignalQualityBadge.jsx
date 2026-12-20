@@ -52,7 +52,7 @@ export default function SignalQualityBadge({
         ) : null}
         {quality && quality.totalCount > 0 ? (
           <span className="text-xs text-slate-400">
-            {quality.validCount} valid \u00b7 {quality.rejectedCount} rejected
+            {quality.validCount} valid · {quality.rejectedCount} rejected
           </span>
         ) : (
           <span className="text-xs text-slate-400">No data</span>
