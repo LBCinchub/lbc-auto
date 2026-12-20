@@ -20,7 +20,7 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
   const [aiAnalysis, setAiAnalysis] = useState(null);
   // Validation state: which PIDs this vehicle supports, what the last poll
   // rejected, and the resulting signal quality. Rejected values are never
-  // shown as readings \u2014 they are reported as bad data instead.
+  // shown as readings — they are reported as bad data instead.
   const [supportedPids, setSupportedPids] = useState(null);
   const [protocol, setProtocol] = useState("");
   const [dataQuality, setDataQuality] = useState(null);
@@ -51,13 +51,13 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
         const pids = await clientRef.current.getSupportedPids();
         if (!cancelled && Array.isArray(pids) && pids.length > 0) setSupportedPids(pids);
       } catch {
-        // Support list unknown \u2014 keep polling everything.
+        // Support list unknown — keep polling everything.
       }
       try {
         const info = clientRef.current.getConnectionInfo?.();
         if (!cancelled && info?.protocol) setProtocol(info.protocol);
       } catch {
-        // Protocol unknown \u2014 the badge says so.
+        // Protocol unknown — the badge says so.
       }
     })();
     return () => {
@@ -100,7 +100,7 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
     });
     setDataQuality(quality);
     setRejectedReadings(rejected);
-    // Keep the last valid value for a reading that failed this poll \u2014
+    // Keep the last valid value for a reading that failed this poll —
     // never replace it with a rejected or missing value.
     if (Object.keys(updates).length > 0) {
       setLiveData((prev) => ({ ...prev, ...updates }));
@@ -132,7 +132,7 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
   const handleAnalyzeLiveData = async () => {
     setAnalyzing(true);
     try {
-      const prompt = `Analyze these live OBD-II readings from a ${selectedVehicle?.year || ""} ${selectedVehicle?.make || ""} ${selectedVehicle?.model || ""} and identify any anomalies or concerns. Do not make up data \u2014 only comment on the readings provided. Readings: ${JSON.stringify(liveData)}. Trouble codes: ${JSON.stringify(scanResults?.map((c) => c.code) || [])}`;
+      const prompt = `Analyze these live OBD-II readings from a ${selectedVehicle?.year || ""} ${selectedVehicle?.make || ""} ${selectedVehicle?.model || ""} and identify any anomalies or concerns. Do not make up data — only comment on the readings provided. Readings: ${JSON.stringify(liveData)}. Trouble codes: ${JSON.stringify(scanResults?.map((c) => c.code) || [])}`;
       const result = await base44.integrations.Core.InvokeLLM({
         prompt,
         response_json_schema: {
@@ -186,7 +186,7 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
         <div>
           <h3 className="text-lg font-semibold text-white">Live Data Stream</h3>
           <p className="text-xs text-slate-400">
-            {streaming ? `Streaming \u00b7 ${streamTime}s` : "Paused"} \u00b7 Only validated readings are shown
+            {streaming ? `Streaming · ${streamTime}s` : "Paused"} · Only validated readings are shown
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -216,7 +216,7 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
 
       {!connected ? (
         <div className="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-4 text-sm text-slate-300">
-          <span className="font-semibold text-white">{NO_DATA_MESSAGE}.</span> Connect the adapter to see live readings \u2014 nothing is shown until the vehicle is connected.
+          <span className="font-semibold text-white">{NO_DATA_MESSAGE}.</span> Connect the adapter to see live readings — nothing is shown until the vehicle is connected.
         </div>
       ) : null}
 
@@ -228,7 +228,7 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
 
       {connected && supportedPids && supportedPids.length > 0 && visiblePids.length < activePids.length ? (
         <p className="text-xs text-slate-400">
-          Showing {visiblePids.length} of {activePids.length} PIDs \u2014 the rest are not supported by this vehicle.
+          Showing {visiblePids.length} of {activePids.length} PIDs — the rest are not supported by this vehicle.
         </p>
       ) : null}
 
@@ -263,7 +263,7 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
       ) : connected ? (
         <div className="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-8 text-center">
           <Gauge className="mx-auto mb-3 h-10 w-10 text-slate-600" />
-          <p className="font-medium text-slate-300">{NO_DATA_MESSAGE} \u2014 no live readings yet.</p>
+          <p className="font-medium text-slate-300">{NO_DATA_MESSAGE} — no live readings yet.</p>
           <p className="mt-1 text-sm text-slate-500">Start streaming to see live sensor readings from the vehicle.</p>
         </div>
       ) : null}
