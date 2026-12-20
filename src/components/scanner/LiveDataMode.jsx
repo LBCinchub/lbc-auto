@@ -7,6 +7,7 @@ import { base44 } from "@/api/base44Client";
 import { LIVE_PIDS, EV_PIDS, checkAlerts, getGaugeStatus, isLikelyHybrid } from "@/lib/obd/pids";
 import LiveGauge from "@/components/scanner/LiveGauge";
 import SignalQualityBadge from "@/components/scanner/SignalQualityBadge";
+import ExtendedLiveData from "@/components/scanner/ExtendedLiveData";
 import {
   validateLiveValue, computeSignalQuality, isAdapterErrorResponse, isValidObdFrame, BAD_DATA_MESSAGE, NO_DATA_MESSAGE,
 } from "@/lib/obd/validateLiveData";
@@ -312,6 +313,7 @@ export default function LiveDataMode({ clientRef, connState, selectedVehicle, on
           <p className="whitespace-pre-wrap text-sm text-slate-300">{aiAnalysis}</p>
         </div>
       ) : null}
+        <ExtendedLiveData liveData={liveData} />
     </div>
   );
 }
