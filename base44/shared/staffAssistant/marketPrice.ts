@@ -63,7 +63,7 @@ export function parseScope(text: string): 'parts_and_labor' | 'parts_only' | 'la
   const t = String(text || '');
   if (/\b(labou?r\s+only|only\s+(the\s+)?labou?r|just\s+(the\s+)?labou?r|no\s+parts|customer\s+(supplies|brings)\s+parts)\b/i.test(t)) return 'labor_only';
   if (/\b(parts?\s+only|only\s+(the\s+)?parts?|just\s+(the\s+)?parts?|no\s+labou?r|diy)\b/i.test(t)) return 'parts_only';
-  if (/\bparts\s*(and|&|\+|with|plus)\s*labou?r\b|\blabou?r\s*(and|&|\+|with|plus)\s*parts\b|\b(both|all)[\s-]*(in|installed|out|door|the)[\s-]*door)\b/i.test(t)) return 'parts_and_labor';
+  if (/\bparts\s*(and|&|\+|with|plus)\s*labou?r\b|\blabou?r\s*(and|&|\+|with|plus)\s*parts\b|\b(both|all)[\s-]*(in|installed|out|door|the)[\s-]*door\b/i.test(t)) return 'parts_and_labor';
   return '';
 }
 export const SCOPE_LABEL = { parts_and_labor: 'Parts And Labor', parts_only: 'Parts Only', labor_only: 'Labor Only' } as const;
