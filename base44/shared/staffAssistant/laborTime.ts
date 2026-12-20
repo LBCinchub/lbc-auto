@@ -22,7 +22,7 @@ export function laborIntent(text: string): 'repair_hours' | 'labor_rate' | 'time
 export const mentionsRate = (t: string) => RATE_RE.test(String(t || ''));
 
 export const MAKES = ['acura', 'alfa', 'audi', 'bmw', 'buick', 'cadillac', 'chevrolet', 'chevy', 'chrysler', 'dodge', 'fiat', 'ford', 'genesis', 'gmc', 'honda', 'hyundai', 'infiniti', 'jaguar', 'jeep', 'kia', 'lexus', 'lincoln', 'mazda', 'mercedes', 'mercedes-benz', 'mini', 'mitsubishi', 'nissan', 'pontiac', 'porsche', 'ram', 'saturn', 'scion', 'subaru', 'tesla', 'toyota', 'volkswagen', 'vw', 'volvo'];
-const STOP = new Set(['how', 'many', 'much', 'long', 'h', 'hr', 'hrs', 'hour', 'hours', 'labor', 'labour', 'labr', 'lbr', 'lab', 'book', 'time', 'times', 'flat', 'rate', 'for', 'to', 'on', 'a', 'an', 'the', 'do', 'does', 'it', 'take', 'is', 'what', 'whats', 's', 'of', 'my', 'this', 'that', 'in', 'at', 'with', 'and', 'please', 'check', 'checking', 'look', 'up', 'me', 'give', 'i', 'im', 'you', 'can', 'need', 'get', 'would', 'will', 'should', 'be', 'we', 'our', 'usually', 'typical', 'about', 'charge', 'charged', 'did', 'use', 'used', 'previously', 'before', 'last', 'shop', 'hi', 'hey', 'ok', 'yes', 'its', 'car', 'vehicle', 'truck', 'suv', 'engine', 'job', 'repair', 'work', 'service', 'fix', 'lbc', 'auto', 'ai', 'asking', 'ask', 'asked', 'him', 'her', 'he', 'she', 'them', 'help', 'tell', 'know', 'want', 'quote', 'roughly', 'approx', 'average', 'normally', 'there', 'thanks', 'thank', 'read', 'only', 'actual', 'saved', 'rates', 'any', 'general', 'estimate', 'estimates', 'parts', 'part', 'needed', 'required', 'list', 'which', 'typical', 'from', 'vs', 'versus', 'or', 'are', 'was', 'were', 'have', 'has', 'had', 'got']);
+const STOP = new Set(['how', 'many', 'much', 'long', 'h', 'hr', 'hrs', 'hour', 'hours', 'labor', 'labour', 'labr', 'lbr', 'lab', 'book', 'time', 'times', 'flat', 'rate', 'for', 'to', 'on', 'a', 'an', 'the', 'do', 'does', 'it', 'take', 'is', 'what', 'whats', 's', 'of', 'my', 'this', 'that', 'in', 'at', 'with', 'and', 'please', 'check', 'checking', 'look', 'up', 'me', 'give', 'i', 'im', 'you', 'can', 'need', 'get', 'would', 'will', 'should', 'be', 'we', 'our', 'usually', 'typical', 'about', 'charge', 'charged', 'did', 'use', 'used', 'previously', 'before', 'last', 'shop', 'hi', 'hey', 'ok', 'yes', 'its', 'car', 'vehicle', 'truck', 'suv', 'engine', 'job', 'repair', 'work', 'service', 'fix', 'lbc', 'auto', 'ai', 'asking', 'ask', 'asked', 'him', 'her', 'he', 'she', 'them', 'help', 'tell', 'know', 'want', 'quote', 'roughly', 'approx', 'average', 'normally', 'there', 'thanks', 'thank', 'read', 'only', 'actual', 'saved', 'rates', 'any', 'general', 'estimate', 'estimates', 'parts', 'part', 'needed', 'required', 'list', 'which', 'typical', 'from', 'vs', 'versus', 'or', 'are', 'was', 'were', 'have', 'has', 'had', 'got', 'done']);
 const VERBS = new Set(['replace', 'replacing', 'replacement', 'install', 'r&r', 'rr', 'remove', 'change', 'swap', 'do', 'doing']);
 const SIDES = ['front', 'rear', 'left', 'right', 'lh', 'rh', 'driver', 'passenger', 'both', 'all', 'four', '4', 'upper', 'lower', 'inner', 'outer'];
 const SIDED = /\b(brakes?|pads?|rotors?|calipers?|struts?|shocks?|bearings?|hubs?|control\s*arms?|axles?|cv|tie\s*rods?|ball\s*joints?|sway|links?|springs?)\b/i;
@@ -35,10 +35,10 @@ export const title = (s: string) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase()
 
 export function parseVehicle(text: string) {
   const w = words(text);
-  const yi = w.findIndex((x) => /^(19[6-9]\d|20[0-4]\d)$/.test(x));
-  const mi = w.findIndex((x) => MAKES.includes(x));
-  const disp = String(text).match(/\b(\d\.\d)\s*l?\b/i)?.[1];
-  const engine = disp ? `${disp}L` : (String(text).match(/\b(v6|v8|i4|4\s*cyl|6\s*cyl|8\s*cyl)\b/i)?.[1] || '');
+  const yi = w.findLastIndex((x) => /^(19[6-9]\d|20[0-4]\d)$/.test(x));
+  const mi = w.findLastIndex((x) => MAKES.includes(x));
+  const disp = [...String(text).matchAll(/\b(\d\.\d)\s*l?\b/gi)].at(-1)?.[1];
+  const engine = disp ? `${disp}L` : ([...String(text).matchAll(/\b(v6|v8|i4|4\s*cyl|6\s*cyl|8\s*cyl)\b/gi)].at(-1)?.[1] || '');
   const year = yi >= 0 ? w[yi] : '';
   const make = mi >= 0 ? w[mi] : '';
   const after = (i: number) => (i >= 0 && w[i + 1] && !STOP.has(w[i + 1]) && !/^\d/.test(w[i + 1]) ? w[i + 1] : '');
