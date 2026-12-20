@@ -274,7 +274,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
             onUnmountAutoFocus={(e) => { e.preventDefault(); returnFocusRef.current?.focus?.({ preventScroll: true }); }}>
             <div className="lbc-ai-panel" role="dialog" aria-label="LBC Auto AI Chat" aria-modal="false"
               onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); } }}>
-              <AiChatHeader shop={shop} onMinimize={() => setOpen(false)} onNewChat={() => { try { localStorage.removeItem(CHAT_KEY); } catch { /* storage unavailable */ } setMessages([]); setInput(""); }} />
+              <AiChatHeader shop={shop} onMinimize={() => setOpen(false)} onNewChat={() => { try { localStorage.removeItem(storageKey); } catch { /* storage unavailable */ } setMessages([]); setInput(""); }} />
               {/* Messages: the only scroller in the panel */}
               <div className="lbc-ai-messages" ref={listRef} onScroll={handleListScroll} aria-live="off">
                 {messages.length === 0 && <AiEmptyState vehicle={vehicle} pathname={location.pathname} onAsk={(q) => sendMessage(q)} />}
