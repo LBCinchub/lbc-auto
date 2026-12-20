@@ -1,15 +1,17 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import {
-  Loader2, Play, Square, Download, AlertTriangle, Gauge, TrendingUp, Sparkles, Info, RefreshCw, BrainCircuit,
+  Loader2, Play, Square, Download, AlertTriangle, Database, FileText, Activity, Signal,
 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
-import { LIVE_PIDS, EV_PIDS, checkAlerts, getGaugeStatus, getPidDefinition, parsePIDResponse, isLikelyHybrid } from "@/lib/obd/pids";
+import { LIVE_PIDS, EV_PIDS, checkAlerts, getGaugeStatus, isLikelyHybrid } from "@/lib/obd/pids";
 import LiveGauge from "@/components/scanner/LiveGauge";
 import SignalQualityBadge from "@/components/scanner/SignalQualityBadge";
-import { validateLiveValue, computeSignalQuality, BAD_DATA_MESSAGE, NO_DATA_MESSAGE } from "@/lib/obd/validateLiveData";
+import {
+  validateLiveValue, computeSignalQuality, isAdapterErrorResponse, isValidObdFrame, BAD_DATA_MESSAGE, NO_DATA_MESSAGE,
+} from "@/lib/obd/validateLiveData";
 
-export default function LiveDataMode({ clientRef, connState, isLive, vehicle, onLiveDataChange, scanResults, onAskLumina }) {
+export default function LiveDataMode({ clientRef, connState, selectedVehicle, onBack }) {
   const [streaming, setStreaming] = useState(false);
   const [liveData, setLiveData] = useState({});
   const [alerts, setAlerts] = useState([]);
@@ -18,161 +20,175 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
   const [logData, setLogData] = useState([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState(null);
-  // Validation state: which PIDs this vehicle supports, what the last poll
+
+  // Validation state: which PIDs this vehicle supports, what the adapter
   // rejected, and the resulting signal quality. Rejected values are never
   // shown as readings — they are reported as bad data instead.
   const [supportedPids, setSupportedPids] = useState(null);
   const [protocol, setProtocol] = useState("");
   const [dataQuality, setDataQuality] = useState(null);
   const [rejectedReadings, setRejectedReadings] = useState([]);
-  const intervalRef = useRef(null);
-  const startTimeRef = useRef(null);
 
-  const selectedVehicle = vehicle;
   const isEV = isLikelyHybrid(selectedVehicle);
   const activePids = isEV ? [...LIVE_PIDS, ...EV_PIDS] : LIVE_PIDS;
   const connected = connState === "connected";
+  const visiblePids = supportedPids && supportedPids.length > 0 ? activePids.filter((pid) => supportedPids.includes(pid.pid)) : activePids;
 
-  // PIDs this vehicle actually supports. Until the adapter reports them we
-  // poll everything, as before; once known, unsupported PIDs are not polled
-  // and not shown, so a missing gauge means "not supported", not "no data".
-  const visiblePids =
-    supportedPids && supportedPids.length > 0
-      ? activePids.filter((pid) => supportedPids.includes(pid.pid))
-      : activePids;
-
-  // Ask the adapter which Mode 01 PIDs the vehicle supports, and which
-  // protocol is in use, once a connection is up.
-  useEffect(() => {
-    if (!connected || !clientRef.current) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const pids = await clientRef.current.getSupportedPids();
-        if (!cancelled && Array.isArray(pids) && pids.length > 0) setSupportedPids(pids);
-      } catch {
-        // Support list unknown — keep polling everything.
-      }
-      try {
-        const info = clientRef.current.getConnectionInfo?.();
-        if (!cancelled && info?.protocol) setProtocol(info.protocol);
-      } catch {
-        // Protocol unknown — the badge says so.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [connected, clientRef]);
-
+  // Poll the supported PIDs only, validate every reading, and never show a
+  // rejected value as if it were real.
   const pollPIDs = useCallback(async () => {
-    if (!clientRef.current || !streaming) return;
-    const pidsToPoll =
-      supportedPids && supportedPids.length > 0
-        ? activePids.filter((pid) => supportedPids.includes(pid.pid))
-        : activePids;
+    if (!clientRef.current) return;
     const updates = {};
     const rejected = [];
-    for (const pid of pidsToPoll) {
+    const targets = supportedPids && supportedPids.length > 0
+      ? activePids.filter((pid) => supportedPids.includes(pid.pid))
+      : activePids;
+    for (const pid of targets) {
       try {
         const res = await clientRef.current.readPID(pid.pid);
         if (!res) continue;
-        const parsed = parsePIDResponse(res, pid.pid);
-        if (parsed === null || parsed === undefined) continue;
-        const value = pid.formula(parsed);
-        // Validation: an implausible, non-numeric or unsupported value is
-        // rejected with a reason instead of being displayed as a reading.
+        if (isAdapterErrorResponse(res)) {
+          rejected.push({
+            key: pid.key, pid: pid.pid, label: pid.name, value: null, reason: BAD_DATA_MESSAGE,
+          });
+          continue;
+        }
+        if (!isValidObdFrame(res)) {
+          rejected.push({
+            key: pid.key, pid: pid.pid, label: pid.name, value: null,
+            reason: `Garbled response for ${pid.name} — ignored.`,
+          });
+          continue;
+        }
+        const parsed = clientRef.current.parsePIDResponse(res, pid.pid);
+        if (!parsed || parsed.length < pid.formula.length) continue;
+        const value = pid.formula(...parsed);
         const check = validateLiveValue(pid.key, value, supportedPids);
         if (!check.ok) {
-          rejected.push({ key: pid.key, pid: pid.pid, label: pid.label, value, reason: check.reason });
+          rejected.push({
+            key: pid.key, pid: pid.pid, label: pid.name, value, reason: check.reason,
+          });
           continue;
         }
         updates[pid.key] = value;
-      } catch (err) {
-        console.error(`PID ${pid.pid} read failed:`, err);
+      } catch {
+        continue;
       }
     }
     const quality = computeSignalQuality({
       validCount: Object.keys(updates).length,
       rejectedCount: rejected.length,
-      totalCount: pidsToPoll.length,
-      connected: true,
+      totalCount: targets.length,
+      connected,
     });
     setDataQuality(quality);
     setRejectedReadings(rejected);
-    // Keep the last valid value for a reading that failed this poll —
-    // never replace it with a rejected or missing value.
+    // Keep the last valid value for a reading that failed this poll — never
+    // replace it with a rejected or missing value.
     if (Object.keys(updates).length > 0) {
       setLiveData((prev) => ({ ...prev, ...updates }));
     }
-    setAlerts(checkAlerts(updates));
+    // checkAlerts expects each reading as an object with a .value property.
+    setAlerts(checkAlerts(Object.fromEntries(Object.entries(updates).map(([k, v]) => [k, { value: v }]))));
     if (logging) {
       setLogData((prev) => [...prev.slice(-199), { time: new Date().toISOString(), ...updates }]);
     }
-  }, [clientRef, streaming, activePids, supportedPids, logging]);
+  }, [clientRef, supportedPids, activePids, connected, logging]);
+
+  // Ask the adapter once, on connect, which PIDs this vehicle supports and
+  // which protocol it is using. getSupportedPids returns a Set of "01XX"
+  // codes, so it is converted to an array here.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!clientRef.current || !connected) return;
+      try {
+        const pids = await clientRef.current.getSupportedPids();
+        const pidList = Array.isArray(pids) ? pids : pids instanceof Set ? [...pids] : [];
+        if (!cancelled && pidList.length > 0) setSupportedPids(pidList);
+      } catch {
+        // Keep polling all PIDs; the validator still rejects bad values.
+      }
+      try {
+        const info = await clientRef.current.getConnectionInfo();
+        if (!cancelled && info?.protocol) setProtocol(info.protocol);
+      } catch {
+        // Protocol stays unknown; the badge says so.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [clientRef, connected]);
 
   useEffect(() => {
-    if (streaming && connected) {
-      startTimeRef.current = Date.now();
-      intervalRef.current = setInterval(pollPIDs, 1000);
-      const timeInterval = setInterval(() => {
-        setStreamTime(Math.floor((Date.now() - startTimeRef.current) / 1000));
-      }, 1000);
-      return () => {
-        clearInterval(intervalRef.current);
-        clearInterval(timeInterval);
-      };
-    }
+    if (!streaming) return undefined;
+    const id = setInterval(() => {
+      setStreamTime((t) => t + 1);
+      pollPIDs();
+    }, 1000);
+    return () => clearInterval(id);
+  }, [streaming, pollPIDs]);
+
+  useEffect(() => {
+    if (!streaming || !connected) return;
+    pollPIDs();
   }, [streaming, connected, pollPIDs]);
 
-  useEffect(() => {
-    if (onLiveDataChange) onLiveDataChange(liveData);
-  }, [liveData, onLiveDataChange]);
+  const vehicleDesc = selectedVehicle
+    ? `${selectedVehicle.year || ""} ${selectedVehicle.make || ""} ${selectedVehicle.model || ""}`.trim()
+    : "this vehicle";
 
-  const handleAnalyzeLiveData = async () => {
+  const analyzeWithAI = async () => {
+    if (Object.keys(liveData).length === 0) return;
     setAnalyzing(true);
     try {
-      const prompt = `Analyze these live OBD-II readings from a ${selectedVehicle?.year || ""} ${selectedVehicle?.make || ""} ${selectedVehicle?.model || ""} and identify any anomalies or concerns. Do not make up data — only comment on the readings provided. Readings: ${JSON.stringify(liveData)}. Trouble codes: ${JSON.stringify(scanResults?.map((c) => c.code) || [])}`;
-      const result = await base44.integrations.Core.InvokeLLM({
+      const readingsText = Object.entries(liveData).map(([k, v]) => `${k}: ${v}`).join(", ");
+      const prompt = `Analyze these live OBD-II readings from a ${vehicleDesc} and explain what they mean in plain language for a mechanic. Flag anything abnormal and suggest what to check next. Do not invent readings or codes.\n\n${readingsText}`;
+      const res = await base44.functions.invoke("lbcDiagAI", {
+        mode: "chat",
+        vehicle: vehicleDesc,
+        live_data: liveData,
         prompt,
-        response_json_schema: {
-          type: "object",
-          properties: {
-            overall_status: { type: "string" },
-            anomalies: { type: "array", items: { type: "string" } },
-            recommendations: { type: "array", items: { type: "string" } },
-            summary: { type: "string" },
-          },
-        },
       });
-      setAiAnalysis(result);
-    } catch (err) {
-      console.error("Live data analysis failed:", err);
+      setAiAnalysis(res.data?.response || res.data?.message || "No analysis returned.");
+    } catch (e) {
+      setAiAnalysis(`AI analysis failed: ${e.message || "unknown error"}`);
     } finally {
       setAnalyzing(false);
     }
   };
 
   const toggleStreaming = () => {
-    setStreaming((prev) => !prev);
-    if (!streaming) setStreamTime(0);
+    if (streaming) {
+      setStreaming(false);
+    } else {
+      setLiveData({});
+      setAlerts([]);
+      setStreamTime(0);
+      setAiAnalysis(null);
+      setStreaming(true);
+      pollPIDs();
+    }
   };
 
   const startLogging = () => {
-    setLogging(true);
     setLogData([]);
+    setLogging(true);
   };
+
   const stopLogging = () => setLogging(false);
 
   const handleExportCSV = () => {
     if (logData.length === 0) return;
     const headers = Object.keys(logData[0]).join(",");
     const rows = logData.map((row) => Object.values(row).join(",")).join("\n");
-    const blob = new Blob([`${headers}\n${rows}`], { type: "text/csv" });
+    const csv = [headers, rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `live-data-${new Date().toISOString().split("T")[0]}.csv`;
+    a.download = `live-data-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -184,24 +200,25 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-white">Live Data Stream</h3>
+          <h3 className="text-lg font-semibold text-white">Live Data</h3>
           <p className="text-xs text-slate-400">
-            {streaming ? `Streaming · ${streamTime}s` : "Paused"} · Only validated readings are shown
+            {streaming ? `Streaming · ${streamTime}s` : "Live data stream"}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={handleAnalyzeLiveData} disabled={analyzing} className="border-purple-500/30 bg-purple-500/10 text-purple-300 hover:bg-purple-500/20">
-            {analyzing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <BrainCircuit className="mr-2 h-4 w-4" />}
+          <Button variant="outline" size="sm" onClick={analyzeWithAI} disabled={analyzing || !hasValidData}>
+            {analyzing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Activity className="mr-2 h-4 w-4" />}
             Analyze Live Data
           </Button>
           <Button variant="outline" size="sm" onClick={handleExportCSV} disabled={logData.length === 0}>
-            <Download className="mr-2 h-4 w-4" /> Export CSV
+            <Download className="mr-2 h-4 w-4" />
+            Export
           </Button>
           <Button variant="outline" size="sm" onClick={logging ? stopLogging : startLogging}>
             {logging ? "Stop Logging" : "Start Logging"}
           </Button>
-          <Button size="sm" onClick={toggleStreaming} disabled={!connected} className={streaming ? "bg-red-600 hover:bg-red-500" : "bg-emerald-600 hover:bg-emerald-500"}>
-            {streaming ? <><Square className="mr-2 h-4 w-4" /> Stop Stream</> : <><Play className="mr-2 h-4 w-4" /> Start Stream</>}
+          <Button size="sm" onClick={toggleStreaming}>
+            {streaming ? <><Square className="mr-2 h-4 w-4" /> Stop Streaming</> : <><Play className="mr-2 h-4 w-4" /> Start Streaming</>}
           </Button>
         </div>
       </div>
@@ -216,115 +233,85 @@ export default function LiveDataMode({ clientRef, connState, isLive, vehicle, on
 
       {!connected ? (
         <div className="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-4 text-sm text-slate-300">
-          <span className="font-semibold text-white">{NO_DATA_MESSAGE}.</span> Connect the adapter to see live readings — nothing is shown until the vehicle is connected.
+          <span className="font-semibold text-white">{NO_DATA_MESSAGE}. </span>
+          Connect the adapter to see live data.
         </div>
       ) : null}
 
       {connected && !hasValidData && rejectedReadings.length > 0 ? (
-        <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
-          <span className="font-semibold">{BAD_DATA_MESSAGE}</span> No valid readings in the last poll. Rejected: {rejectedReadings.map((r) => r.reason).join("; ")}
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">
+          <span className="font-semibold">{BAD_DATA_MESSAGE}</span>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {rejectedReadings.slice(0, 5).map((r) => (
+              <li key={r.key}>{r.reason}</li>
+            ))}
+          </ul>
         </div>
       ) : null}
 
-      {connected && supportedPids && supportedPids.length > 0 && visiblePids.length < activePids.length ? (
+      {supportedPids && supportedPids.length > 0 ? (
         <p className="text-xs text-slate-400">
           Showing {visiblePids.length} of {activePids.length} PIDs — the rest are not supported by this vehicle.
         </p>
       ) : null}
 
-      {activeAlerts.length > 0 && (
+      {activeAlerts.length > 0 ? (
         <div className="space-y-2">
-          {activeAlerts.map((alert, idx) => (
-            <div key={idx} className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${alert.level === "critical" ? "border-red-500/30 bg-red-500/10 text-red-200" : "border-amber-500/30 bg-amber-500/10 text-amber-200"}`}>
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{alert.message}</span>
+          {activeAlerts.map((alert, i) => (
+            <div key={i} className={`rounded-2xl border p-3 text-sm ${alert.level === "critical" ? "border-red-500/40 bg-red-500/10 text-red-200" : "border-amber-500/40 bg-amber-500/10 text-amber-200"}`}>
+              <AlertTriangle className="mr-2 inline h-4 w-4" />
+              {alert.message}
             </div>
           ))}
-        </div>
-      )}
-
-      {hasValidData ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-          {visiblePids.map((pid) => (
-            <LiveGauge
-              key={pid.key}
-              label={pid.label}
-              value={liveData[pid.key]}
-              unit={pid.unit}
-              min={pid.min}
-              max={pid.max}
-              icon={pid.icon}
-              color={pid.color}
-              status={getGaugeStatus(pid, liveData[pid.key])}
-              formatValue={pid.format}
-            />
-          ))}
-        </div>
-      ) : connected ? (
-        <div className="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-8 text-center">
-          <Gauge className="mx-auto mb-3 h-10 w-10 text-slate-600" />
-          <p className="font-medium text-slate-300">{NO_DATA_MESSAGE} — no live readings yet.</p>
-          <p className="mt-1 text-sm text-slate-500">Start streaming to see live sensor readings from the vehicle.</p>
         </div>
       ) : null}
 
-      {aiAnalysis && (
-        <div className="rounded-2xl border border-purple-500/30 bg-purple-500/5 p-4">
-          <h4 className="mb-2 flex items-center gap-2 font-semibold text-purple-300">
-            <Sparkles className="h-4 w-4" /> Lumina Live Data Analysis
-          </h4>
-          <p className="text-sm text-slate-300"><span className="font-medium text-white">Status:</span> {aiAnalysis.overall_status}</p>
-          <p className="mt-2 text-sm text-slate-300">{aiAnalysis.summary}</p>
-          {aiAnalysis.anomalies?.length > 0 && (
-            <div className="mt-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-amber-300">Anomalies</p>
-              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-300">
-                {aiAnalysis.anomalies.map((a, i) => <li key={i}>{a}</li>)}
-              </ul>
-            </div>
-          )}
-          {aiAnalysis.recommendations?.length > 0 && (
-            <div className="mt-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-300">Recommendations</p>
-              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-300">
-                {aiAnalysis.recommendations.map((r, i) => <li key={i}>{r}</li>)}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {visiblePids.map((pid) => (
+          <LiveGauge
+            key={pid.key}
+            pid={pid}
+            value={liveData[pid.key]}
+            unit={pid.unit}
+            status={getGaugeStatus(pid, liveData[pid.key])}
+          />
+        ))}
+      </div>
 
-      {logData.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-slate-700/60">
-          <div className="border-b border-slate-700/60 bg-slate-900/80 px-4 py-3">
-            <h4 className="flex items-center gap-2 font-semibold text-white">
-              <TrendingUp className="h-4 w-4 text-emerald-400" /> Data Log ({logData.length} samples)
-            </h4>
-          </div>
-          <div className="max-h-64 overflow-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-slate-900 text-slate-400">
-                <tr>
-                  <th className="px-4 py-2">Time</th>
-                  {Object.keys(logData[0]).filter((k) => k !== "time").map((key) => (
-                    <th key={key} className="px-4 py-2">{getPidDefinition(key)?.label || key}</th>
+      {logging && logData.length > 0 ? (
+        <div className="overflow-x-auto rounded-2xl border border-slate-700/60">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-700/60 text-slate-400">
+                <th className="px-4 py-2">Time</th>
+                {Object.keys(logData[0]).filter((k) => k !== "time").map((key) => (
+                  <th key={key} className="px-4 py-2">{activePids.find((p) => p.key === key)?.name || key}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {logData.slice(-10).map((row, i) => (
+                <tr key={i} className="border-b border-slate-800/60">
+                  <td className="px-4 py-2 text-slate-400">{new Date(row.time).toLocaleTimeString()}</td>
+                  {Object.keys(row).filter((k) => k !== "time").map((key) => (
+                    <td key={key} className="px-4 py-2 text-white">{row[key] ?? "—"}</td>
                   ))}
                 </tr>
-              </thead>
-              <tbody>
-                {logData.slice(-20).reverse().map((row, idx) => (
-                  <tr key={idx} className="border-t border-slate-800 text-slate-300">
-                    <td className="px-4 py-2">{new Date(row.time).toLocaleTimeString()}</td>
-                    {Object.keys(row).filter((k) => k !== "time").map((key) => (
-                      <td key={key} className="px-4 py-2">{typeof row[key] === "number" ? row[key].toFixed(1) : row[key]}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
         </div>
-      )}
+      ) : null}
+
+      {aiAnalysis ? (
+        <div className="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-4">
+          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
+            <FileText className="h-4 w-4 text-amber-400" />
+            AI Analysis
+          </div>
+          <p className="whitespace-pre-wrap text-sm text-slate-300">{aiAnalysis}</p>
+        </div>
+      ) : null}
     </div>
   );
 }
