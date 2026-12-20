@@ -23,9 +23,9 @@ export const MORE_READS: any[] = [
     run: async (ctx: any, a: any) => {
       const c = await pickCustomer(ctx, a);
       if (c.status) return c;
-      const s = await ownedScan(ctx.svc, 'Invoice', ctx.scope, { customer_id: c.id, status: { $in: OPEN_INV } }, { pages: 2 });
+      const s = await ownedScan(ctx.svc, 'Invoice', ctx.scope, { customer_id: c.id, status: { $in: OPEN_INV } }, { pages: 2 }); const paid = await ownedPage(ctx.svc, 'Invoice', ctx.scope, { customer_id: c.id, status: 'paid' }, { limit: 10 }); const paidInvoices = [...paid.rows].sort((x: any, y: any) => String(y.invoice_date || y.created_date || '').localeCompare(String(x.invoice_date || x.created_date || ''))).slice(0, 5).map(P.pInvoice);
       return { status: 'ok', partial: s.partial, items: [{ customer: P.pCustomer(c), open_invoices: s.rows.length,
-        open_balance: s.partial ? null : r2(s.rows.reduce((x: number, i: any) => x + P.balanceOf(i), 0)), unpaid_invoices: s.rows.slice(0, 10).map(P.pInvoice) }],
+        open_balance: s.partial ? null : r2(s.rows.reduce((x: number, i: any) => x + P.balanceOf(i), 0)), unpaid_invoices: s.rows.slice(0, 10).map(P.pInvoice), paid_invoices: paidInvoices }],
         note: s.partial ? 'Too many open invoices to total completely; balance not computed.' : undefined };
     } },
   { name: 'suppliers.list', module: 'Suppliers', label: 'Suppliers', roles: FINANCE, description: 'Suppliers named on inventory parts, with part counts and low-stock counts (no costs).', args: {},
