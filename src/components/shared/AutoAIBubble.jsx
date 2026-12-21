@@ -30,7 +30,8 @@ const DETAIL_BOTTOM = 108;
 const HEADER_HEIGHT = 56;
 // Reserve space above the keyboard only when it is taller than the bubble itself.
 const KBD_RESERVE = 36;
-// Only the most recent turns are sent to the assistant, so an earlier customer's vehicle cannot bleed into a new question. const HISTORY_WINDOW = 12;
+// Only the most recent turns are sent to the assistant, so an earlier customer's vehicle cannot bleed into a new question.
+const HISTORY_WINDOW = 12;
 // Open on a user tap, not on a hover or on focus.
 const LAUNCHER_ONLY = true;
 // Chat history is kept in this browser so a page reload does not wipe the conversation.
