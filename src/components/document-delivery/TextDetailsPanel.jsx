@@ -13,7 +13,7 @@ export default function TextDetailsPanel({ documentType, documentId, onBack, onC
   const { info, group, error, sending, send, resume, locked } = useDocumentText(documentType, documentId);
   const st = textSendState(info, group, sending);
   React.useEffect(() => onBusy(sending), [sending]);
-  // Pro lapsed or unconfirmed (also between preview and send): no send control, upgrade path only.
+  // Server refused the send: no send control (texting is free; this is not a plan gate).
   if (locked) return (
     <div className="space-y-3 text-sm">
       {group && <TextPartsStatus group={group} title={st.sentHere ? "This send" : "Last text send"} />}

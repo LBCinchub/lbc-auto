@@ -5,23 +5,19 @@ import LegalDocument from "@/components/legal/LegalDocument";
 const SECTIONS = [
   [1, "Agreement to These Terms", [
     "These Terms of Service (\"Terms\") govern access to and use of LBC Auto and its related websites, portals, and services (the \"Services\"), provided by LBC Network Inc. (\"LBC,\" \"we,\" \"us,\" or \"our\"), a Canadian company based in Ottawa, Ontario.",
-    "By creating an account, starting a free trial, or using the Services, you agree to these Terms on behalf of yourself and the shop or business you represent (the \"Shop\"). If you do not agree, do not use the Services.",
+    "By creating an account or using the Services, you agree to these Terms on behalf of yourself and the shop or business you represent (the \"Shop\"). If you do not agree, do not use the Services.",
   ]],
   [2, "Accounts and Access", [
     "You must provide accurate account information and keep it up to date.",
     "Keep sign-in credentials, technician PINs, and customer activation codes confidential. The Shop is responsible for activity under its account, including the access it gives to staff and technicians.",
     "Tell us promptly if you believe your account has been accessed without permission.",
   ]],
-  [3, "Free Trial, Plans, and Fees", [
-    "New shops can try LBC Auto free for 7 days. No payment is needed to start the trial.",
-    "Continued access after the trial requires the one-time Setup & Training fee and a monthly Basic or Pro plan. Current fees are shown on our pricing page and at checkout, and applicable taxes are added where required.",
-    "LBC AI Diagnostics is part of the Pro plan.",
+  [3, "Free Access", [
+    "LBC Auto is free for everyone. Every shop gets full access to all features, including LBC AI Diagnostics, at $0 — no trial, plan, setup fee, or payment method is required.",
   ]],
-  [4, "Billing, Renewal, and Cancellation", [
-    "Monthly plans renew automatically each billing period until cancelled. Payments are processed by our third-party payment provider.",
-    "If a renewal payment is not completed, access to the Services may be paused until payment is made.",
-    "You may cancel at any time. Access continues until the end of the period already paid for.",
-    "We may change fees with reasonable advance notice. Changes apply from the next billing period.",
+  [4, "Billing", [
+    "There is no subscription billing for LBC Auto. Payments you collect from your own customers through the Services are processed by your chosen payment provider under its terms.",
+    "You may stop using the Services at any time.",
   ]],
   [5, "Your Shop Data", [
     "The Shop owns the customer, vehicle, and business records it adds to the Services (\"Shop Data\").",
@@ -53,10 +49,10 @@ const SECTIONS = [
   ]],
   [11, "Disclaimers and Limitation of Liability", [
     "To the extent permitted by law, the Services are provided \"as is\" and \"as available,\" without warranties of any kind.",
-    "To the maximum extent permitted by law, LBC is not liable for indirect, incidental, special, or consequential damages, or for lost profits, revenue, or data. Our total liability for any claim relating to the Services is limited to the amount the Shop paid us in the 12 months before the claim.",
+    "To the maximum extent permitted by law, LBC is not liable for indirect, incidental, special, or consequential damages, or for lost profits, revenue, or data. Our total liability for any claim relating to the Services is limited to the amount, if any, the Shop paid us in the 12 months before the claim.",
   ]],
   [12, "Suspension and Termination", [
-    "We may suspend or end access if these Terms are breached, fees are unpaid, or use of the Services puts their security or other shops at risk.",
+    "We may suspend or end access if these Terms are breached, or use of the Services puts their security or other shops at risk.",
     "The Shop may stop using the Services at any time. Records are retained as described in our Privacy Policy, and you may contact us to request a copy of your Shop Data.",
   ]],
   [13, "Governing Law", [

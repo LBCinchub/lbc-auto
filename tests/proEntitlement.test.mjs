@@ -1,4 +1,4 @@
-// Pro-only document texting. Synthetic fixtures and mocked Stripe/Twilio only: no network, no live records.
+// Document texting — free for everyone; entitlement only binds to the acting user. Synthetic fixtures and mocked Stripe/Twilio only: no network, no live records.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -26,40 +26,20 @@ function stripe(reply) {
 const ok = (subs) => ({ ok: true, status: 200, json: async () => ({ data: subs }) });
 const check = (user, s, extra = {}) => checkProEntitlement({ user, stripeKey: "sk_test_x", appId: APP, fetchFn: s.fetchFn, now: () => NOW, ...extra });
 
-test("Pro subscription for this exact user is accepted", async () => {
-  const s = stripe(ok([sub()]));
-  const r = await check(userA, s);
-  assert.equal(r.ok, true); assert.equal(r.user_id, "uA");
-  assert.match(decodeURIComponent(s.calls[0].url), /metadata\['user_id'\]:'uA'/);
-});
-
-test("Basic, free, trialing, past-due, canceled and lapsed subscriptions are rejected", async () => {
-  for (const subs of [[sub({}, PLAN_PRICE_IDS.basic)], [], [sub({ status: "trialing" })], [sub({ status: "past_due" })], [sub({ status: "canceled" })],
-    [sub({ items: { data: [{ price: { id: PLAN_PRICE_IDS.pro }, current_period_end: NOW / 1000 - 1 }] } })]]) {
-    const r = await check(userA, stripe(ok(subs)));
-    assert.equal(r.ok, false); assert.equal(r.code, "pro_required"); assert.equal(r.status, 403);
+test("every authenticated user is entitled free, with no Stripe lookup", async () => {
+  for (const user of [userA, userB, { ...userA, plan_tier: "basic" }, { ...userA, subscription_status: "expired" }, { ...userA, role: "admin" }]) {
+    const s = stripe(ok([]));
+    const r = await check(user, s, { stripeKey: "" });
+    assert.equal(r.ok, true); assert.equal(r.user_id, user.id);
+    assert.equal(s.calls.length, 0, "no billing lookup");
   }
 });
 
-test("forged profile Pro flags and admin role are not trusted", async () => {
-  const forged = { ...userA, role: "admin", plan_tier: "pro", subscription_status: "active", next_billing_date: "2099-01-01", setup_fee_paid: true };
-  const r = await check(forged, stripe(ok([])));
-  assert.equal(r.ok, false); assert.equal(r.code, "pro_required");
-  const legacy = await check({ ...userA, plan_tier: "legacy" }, stripe(ok([])));
-  assert.equal(legacy.ok, false);
-});
-
-test("another shop's or another app's Pro subscription is rejected", async () => {
-  assert.equal((await check(userB, stripe(ok([sub()])))).ok, false, "sub belongs to uA");
-  assert.equal((await check(userA, stripe(ok([sub({ metadata: { user_id: "uA", base44_app_id: "other_app" } })])))).ok, false);
-  assert.equal((await check({ ...userA, id: "uA' OR 'x" }, stripe(ok([sub()])))).ok, false, "unsafe id never queried");
-});
-
-test("missing, expired or unreachable billing fails closed", async () => {
-  assert.equal((await check(userA, stripe(ok([sub()])), { stripeKey: "" })).code, "pro_unverified");
-  assert.equal((await check(userA, stripe({ ok: false, status: 401, json: async () => ({ error: { code: "api_key_expired" } }) }))).code, "pro_unverified");
-  assert.equal((await check(userA, stripe(() => Promise.reject(new Error("net"))))).code, "pro_unverified");
-  assert.equal((await check(userA, stripe({ ok: true, status: 200, json: async () => ({}) }))).code, "pro_unverified");
+test("missing or unsafe user id is still refused", async () => {
+  for (const user of [{}, { id: "" }, { id: "uA' OR 'x" }, null, undefined]) {
+    const r = await check(user, stripe(ok([sub()])));
+    assert.equal(r.ok, false); assert.equal(r.status, 403);
+  }
 });
 
 test("grant must belong to the acting user", () => {
@@ -121,7 +101,7 @@ test("direct text prepare/send without a valid grant: nothing built or sent", as
   }
 });
 
-test("downgrade between preview and send: send is refused", async () => {
+test("entitlement for another user between preview and send: send is refused", async () => {
   const s = store();
   const pro = deps(s, { ok: true, user_id: "uA" });
   const p = await prepareText(pro.d, { document_type: "invoice", document_id: "iA" });
@@ -131,7 +111,7 @@ test("downgrade between preview and send: send is refused", async () => {
   assert.equal(r.status, 403); assert.equal(lapsed.tw.sent.length, 0); assert.equal(s.t.DocumentDelivery.length, 0);
 });
 
-test("a send accepted while Pro keeps its status callbacks and media access after a downgrade", async () => {
+test("a send keeps its status callbacks and media access", async () => {
   const s = store(); const x = deps(s, { ok: true, user_id: "uA" });
   const r = await sendDocument(x.d, { document_type: "invoice", document_id: "iA", idempotency_key: "key-pro-0004" });
   assert.equal(r.status, 200); assert.equal(x.tw.sent.length, 1);
@@ -145,7 +125,7 @@ test("a send accepted while Pro keeps its status callbacks and media access afte
 // ── Endpoint wiring (source-level) ──
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
-test("both endpoints check Pro on every prepare/send before any document work; status reads stay open", () => {
+test("both endpoints bind entitlement to the acting user on prepare/send; status reads stay open", () => {
   const pdf = src("base44/functions/sendDocumentPdf/entry.ts");
   const gate = pdf.indexOf("checkProEntitlement({ user");
   assert.ok(gate > 0 && gate < pdf.indexOf("resolveDocument(db") && gate < pdf.indexOf("loadLogo(user") && gate < pdf.indexOf("UploadPrivateFile"));
@@ -163,7 +143,7 @@ test("both endpoints check Pro on every prepare/send before any document work; s
   }
 });
 
-test("UI: server Pro denial locks the window and hides send controls", () => {
+test("UI: server denial locks the window, hides send controls, and never prompts an upgrade", () => {
   assert.deepEqual(proLockOf({ response: { data: { code: "pro_required", error: "Pro only" } } }), { code: "pro_required", message: "Pro only" });
   assert.equal(proLockOf({ response: { data: { code: "other" } } }), null);
   const dlg = src("src/components/document-delivery/TextPdfDialog.jsx");
@@ -172,15 +152,11 @@ test("UI: server Pro denial locks the window and hides send controls", () => {
   const panel = src("src/components/document-delivery/TextDetailsPanel.jsx");
   const lockedPanel = panel.slice(panel.indexOf("if (locked) return ("), panel.indexOf("  return (\n    <div className=\"space-y-3 text-sm\">\n      {!info"));
   assert.match(lockedPanel, /ProUpgradeNotice/); assert.doesNotMatch(lockedPanel, /onClick=\{send\}|onClick=\{resume\}/);
-  assert.match(src("src/components/document-delivery/ProUpgradeNotice.jsx"), /to="\/Billing"[\s\S]*Upgrade To Pro/);
+  assert.doesNotMatch(src("src/components/document-delivery/ProUpgradeNotice.jsx"), /Upgrade|\/Billing|299/);
   assert.match(src("src/components/document-delivery/TextPdfButton.jsx"), /<ProBadge \/>/);
 });
 
-test("admin Pro access grant: only an active, unexpired grant for this exact user counts", async () => {
-  const grantDb = (rows) => ({ ProAccessGrant: { filter: async (q) => rows.filter((g) => g.user_id === q.user_id && g.active === q.active) } });
-  assert.equal((await check(userA, stripe(ok([])), { grantDb: grantDb([{ id: "g1", user_id: "uA", active: true }]) })).ok, true);
-  assert.equal((await check(userA, stripe(ok([])), { grantDb: grantDb([{ id: "g1", user_id: "uB", active: true }]) })).ok, false);
-  assert.equal((await check(userA, stripe(ok([])), { grantDb: grantDb([{ id: "g1", user_id: "uA", active: false }]) })).ok, false);
-  assert.equal((await check(userA, stripe(ok([])), { grantDb: grantDb([{ id: "g1", user_id: "uA", active: true, expires_at: new Date(NOW - 1000).toISOString() }]) })).ok, false);
-  assert.equal((await check(userA, stripe(ok([])), { stripeKey: "", grantDb: grantDb([{ id: "g1", user_id: "uA", active: true }]) })).ok, true);
+test("no grant or subscription is needed: free for everyone", async () => {
+  assert.equal((await check(userA, stripe(ok([])), { stripeKey: "" })).ok, true);
+  assert.equal((await check(userB, stripe(ok([])))).ok, true);
 });

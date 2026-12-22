@@ -180,11 +180,11 @@ export default function TechMode({ clientRef, connState, selectedVehicle, isPro 
 
   return (
     <div className="space-y-4">
-      {/* Pro gate */}
+      {/* Free for everyone — no plan gate */}
       {!isPro && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 flex items-center gap-2 text-sm text-amber-300">
           <Crown className="w-4 h-4 shrink-0" />
-          Tech Mode (direct ECU commands and bidirectional tests) requires a Pro license.
+          Tech Mode is free for everyone.
         </div>
       )}
 

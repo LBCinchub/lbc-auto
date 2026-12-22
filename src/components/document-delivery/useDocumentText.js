@@ -10,7 +10,7 @@ export default function useDocumentText(documentType, documentId) {
   const [group, setGroup] = useState(null);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const [locked, setLocked] = useState(null);   // Pro-only: set when the server refuses
+  const [locked, setLocked] = useState(null);   // Set only if the server refuses (texting is free for everyone)
   const keyRef = useRef(crypto.randomUUID());   // one per window: repeats never resend
   const call = (payload) => base44.functions.invoke("sendDocumentText", { document_type: documentType, document_id: documentId, ...payload });
 

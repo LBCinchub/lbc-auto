@@ -24,7 +24,7 @@ export default function StatusBar({ adapterName, protocol, vehicleInfo, sessionS
         <Activity className="w-3.5 h-3.5 text-fuchsia-500" />
         <span className="text-fuchsia-400 font-bold">LBC AUTO AI SCANNER</span>
         <span className="text-gray-600">|</span>
-        <span className="text-gray-500">Pro License</span>
+        <span className="text-gray-500">Free for everyone</span>
       </div>
       <div className="flex items-center gap-3 text-gray-500">
         {adapterName && (

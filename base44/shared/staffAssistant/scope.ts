@@ -13,13 +13,9 @@ const lc = (v: any) => String(v ?? '').trim().toLowerCase();
 const finite = (n: any) => typeof n === 'number' && Number.isFinite(n);
 const DAY = 864e5;
 
-// Server copy of the app's subscription gate (App.jsx): 7-day trial, or active and not past billing date.
-export function subscriptionActive(user: any, now = Date.now()) {
-  if (user.subscription_status === 'active') {
-    return !(user.setup_fee_paid && user.next_billing_date && now > Date.parse(user.next_billing_date));
-  }
-  const start = Date.parse(user.trial_started_date || user.created_date || '');
-  return Number.isFinite(start) && now <= start + 7 * DAY;
+// LBC Auto is free for everyone: no trial/subscription gate on shop records.
+export function subscriptionActive(_user: any, _now = Date.now()) {
+  return true;
 }
 
 export function validTimezone(tz: any) {
@@ -37,7 +33,6 @@ export function verifiedMemberships(user: any) {
 export function resolveStaffScope(user: any, now = Date.now(), requested: any = {}) {
   if (!user?.id || !user?.email) throw new ToolError('unauthorized', 'Sign in required.', 401);
   if (!user.business_name) throw new ToolError('forbidden', 'Finish your shop setup before LBC Auto AI can use shop records.', 403);
-  if (!subscriptionActive(user, now)) throw new ToolError('forbidden', 'Your LBC Auto subscription is not active, so shop records are unavailable.', 403);
   const memberships = verifiedMemberships(user);
   const sel = requested?.shop_key;
   const m = sel ? memberships.find((x) => x.shop_key === sel) : memberships.length === 1 ? memberships[0] : null;
