@@ -59,7 +59,7 @@ export default function Appointments() {
 
   const { data: appointments = [], isLoading } = useQuery({
     queryKey: ["appointments", user?.email],
-    queryFn: () => user ? withShopRecords("Appointment", base44.entities.Appointment.filter({ shop_email: user.email }, "-date", 200)) : Promise.resolve([]),
+    queryFn: () => user ? withShopRecords("Appointment", base44.entities.Appointment.filter({ $or: [{ shop_email: user.email }, { shop_owner_email: user.email }] }, "-date", 200)) : Promise.resolve([]),
     enabled: !!user,
   });
   const { data: customers = [] } = useQuery({

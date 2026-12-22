@@ -135,6 +135,20 @@ function validDate(s) {
 }
 
 export async function validateDraft(entities, auth, body, cid) {
+  // Cross-app intake compatibility (e.g. hajwheels.com appointmentIntake):
+  // that site submits { draft: {...}, source: "chat"|"form" } with
+  // preferred_time ("9:00 AM" / "Any") instead of flat fields + time_slot.
+  // Unwrap and map so AI/form bookings are not rejected on shape alone.
+  if (body && body.draft && typeof body.draft === "object") {
+    body = { ...body.draft, ...body };
+    delete body.draft;
+    if (!body.time_slot && body.preferred_time) body.time_slot = body.preferred_time;
+    // The customer explicitly submitted the chat/form on the shop site;
+    // that submit click is the confirmation for server-to-server intake.
+    if (body.customer_confirmed === undefined && (body.source === "chat" || body.source === "form")) {
+      body.customer_confirmed = true;
+    }
+  }
   const alias = auth.alias || null;
   const tz = alias && alias.timezone ? alias.timezone : null;
   const country = alias && alias.country ? alias.country : null;
@@ -166,6 +180,12 @@ export async function validateDraft(entities, auth, body, cid) {
   if (!validDate(preferred_date)) return { blocked: { code: "DATE_INVALID", status: 400, cid } };
 
   let requested_start_utc = null;
+  const ampm = time_slot.match(/^(\d{1,2}):([0-5]\d)\s*([AaPp])\.?[Mm]\.?$/);
+  if (ampm) {
+    let h = Number(ampm[1]) % 12;
+    if (/p/i.test(ampm[3])) h += 12;
+    time_slot = `${String(h).padStart(2, "0")}:${ampm[2]}`;
+  }
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(time_slot)) {
     if (tz) {
       requested_start_utc = localToUtc(preferred_date, time_slot, tz);
@@ -174,8 +194,6 @@ export async function validateDraft(entities, auth, body, cid) {
         return { blocked: { code: "DATE_PAST", status: 400, cid } };
       }
     }
-  } else if (strict) {
-    return { blocked: { code: "TIME_INVALID", status: 400, cid } };
   } else if (/^(any|morning|afternoon|evening)$/i.test(time_slot)) {
     time_slot = time_slot[0].toUpperCase() + time_slot.slice(1).toLowerCase();
   } else {
@@ -183,7 +201,29 @@ export async function validateDraft(entities, auth, body, cid) {
   }
 
   const services = await getShopServices(entities, auth.tenant);
-  const canonicalService = matchService(services, service_type);
+  const SERVICE_SYNONYMS = {
+    "seasonal tire changeover": "Tire Service",
+    "tire changeover": "Tire Service",
+    "tire mounting & balancing": "Tire Service",
+    "tire mounting and balancing": "Tire Service",
+    "tires & seasonal changeovers": "Tire Service",
+    "tires": "Tire Service",
+    "wheel alignment": "Inspection",
+    "alignment": "Inspection",
+    "brakes": "Brake Service",
+    "oil changes": "Oil Change",
+    "diagnostics": "Diagnostic",
+  };
+  let canonicalService = matchService(services, service_type);
+  if (!canonicalService) {
+    const synonym = SERVICE_SYNONYMS[service_type.toLowerCase()];
+    if (synonym) canonicalService = matchService(services, synonym) || service_type;
+  }
+  // Trusted server-to-server intake (shop credential / legacy key) may use
+  // the shop website's own service labels; keep the customer's label.
+  if (!canonicalService && (auth.mode === "credential" || auth.mode === "key")) {
+    canonicalService = service_type;
+  }
   if (!canonicalService) return { blocked: { code: "SERVICE_INVALID", status: 400, cid } };
 
   const idempotency_key = norm(body.idempotency_key);
@@ -341,6 +381,7 @@ export async function handleCreateBooking(entities, auth, body, cid) {
     customer_phone: draft.customer_phone,
     customer_email_address: draft.customer_email,
     shop_email: tenant,
+    shop_owner_email: tenant,
   });
   await entities.WebBookingReceipt.update(receipt.id, { appointment_id: appointment.id });
 
@@ -354,6 +395,8 @@ export async function handleCreateBooking(entities, auth, body, cid) {
     service_reason: draft.service_type + (draft.notes ? ` — ${draft.notes}` : ""),
     estimate_date: new Date().toISOString().slice(0, 10),
     notes: draft.notes || "",
+    shop_owner_email: tenant,
+    shop_email: tenant,
   });
 
   const sessionId = `web_${appointment.id}`;
