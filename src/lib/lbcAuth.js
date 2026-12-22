@@ -1,13 +1,13 @@
 // LBC-owned auth layer (Phase 1) — helpers for the branded login page.
 //
-// Users sign in on lbchub.tech itself (/login) with email + password,
+// Users sign in on lbchub.tech itself (/SignIn) with email + password,
 // email one-time code, or Google. The session token underneath is still
 // issued by the platform, so existing accounts, data and backend
 // functions keep working unchanged; what changes is that nobody is sent
 // to a third-party-branded login page anymore.
 
 // Only same-site paths may be used as the post-login destination, so a
-// crafted /login?from_url=https://evil.example link can never bounce a
+// crafted /SignIn?from_url=https://evil.example link can never bounce a
 // freshly signed-in user off-site.
 export function safeFromUrl(raw, fallback = '/Dashboard') {
   const value = String(raw || '').trim();
@@ -20,7 +20,7 @@ export function safeFromUrl(raw, fallback = '/Dashboard') {
   }
   if (url.origin !== 'https://lbchub.tech') return fallback;
   if (!url.pathname.startsWith('/') || url.pathname.startsWith('//')) return fallback;
-  if (url.pathname === '/login') return fallback;
+  if (url.pathname === '/SignIn') return fallback;
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
