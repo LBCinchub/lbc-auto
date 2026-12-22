@@ -41,6 +41,12 @@ jobs:
             echo "tests/validateLiveData.test.mjs is not on this branch yet (it arrives with PR #4); skipping scanner tests."
           fi
 
+      # Issue #2 tenant-isolation classification + entity retry coverage.
+      # These import only plain shared modules, so they run under Node's
+      # type-stripping like the backend-module load step below.
+      - name: Run portal migration tests
+        run: node --test tests/entityPagination.test.mjs tests/legacyPortalMigration.test.mjs
+
       - name: Build the app
         run: npm run build
 

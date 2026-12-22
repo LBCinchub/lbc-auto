@@ -1,5 +1,5 @@
 import { normalizePortalTenant as normalizeTenantEmail } from "./portalIdentity.ts";
-import { listAllRecords } from "./entityPagination.ts";
+import { listAllRecords, withEntityRetry } from "./entityPagination.ts";
 import { summarizeLoadedTenantEvidence } from "./portalOwnershipEvidence.ts";
 export const RELATED_CONFIG = {
   Vehicle: { tenantField: "shop_owner_email" },
@@ -130,8 +130,10 @@ export async function runLegacyOwnershipScan(sr, mode = "dry_run", actorEmail = 
     }
   }
   if (mode === "apply") {
-    for (const batch of chunks(customerUpdates)) { if (batch.length) { await sr.entities.Customer.bulkUpdate(batch); report.applied_updates += batch.length; } }
-    for (const [entityName, updates] of Object.entries(relatedUpdates)) for (const batch of chunks(updates)) { if (batch.length) { await sr.entities[entityName].bulkUpdate(batch); report.applied_updates += batch.length; } }
+    // Bulk writes are idempotent metadata backfills (same id + tenant value),
+    // so retrying a rate-limited batch cannot double-apply a change.
+    for (const batch of chunks(customerUpdates)) { if (batch.length) { await withEntityRetry(() => sr.entities.Customer.bulkUpdate(batch)); report.applied_updates += batch.length; } }
+    for (const [entityName, updates] of Object.entries(relatedUpdates)) for (const batch of chunks(updates)) { if (batch.length) { await withEntityRetry(() => sr.entities[entityName].bulkUpdate(batch)); report.applied_updates += batch.length; } }
     const now = new Date().toISOString();
     const events = [
       { event_type: "migration_summary", shop_owner_email: normalizeTenantEmail(actorEmail), created_at: now, metadata: { customers_scanned: report.total_customers_scanned, applied_updates: report.applied_updates, conflicts: report.conflicting_related_records.length, orphans: report.orphaned_relationships.length } },
