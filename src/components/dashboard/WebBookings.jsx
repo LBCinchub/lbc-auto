@@ -21,9 +21,19 @@ export default function WebBookings({ appointments = [], user = null }) {
   useEffect(() => {
     if (!user?.email) return;
     let active = true;
-    base44.entities.WebBookingKey.filter({ shop_owner_email: user.email })
-      .then((rows) => { if (active) setWebKey(rows[0] || null); })
-      .catch(() => { if (active) setWebKey(null); });
+    Promise.all([
+      base44.entities.WebBookingKey.filter({ shop_owner_email: user.email }).catch(() => []),
+      // Shops connected via a booking alias (e.g. hajwheels.com) may have no
+      // WebBookingKey; their bookings must still show, not the promo card.
+      base44.entities.ShopBookingAlias.filter({ shop_owner_email: user.email }).catch(() => []),
+    ]).then(([keys, aliases]) => {
+      if (!active) return;
+      const key = keys[0] || null;
+      const alias = (aliases || []).find((a) => a.is_active !== false) || null;
+      if (key) setWebKey(key);
+      else if (alias) setWebKey({ is_active: true, website_domain: alias.display_name || "Connected website" });
+      else setWebKey(null);
+    }).catch(() => { if (active) setWebKey(null); });
     return () => { active = false; };
   }, [user?.email]);
 
