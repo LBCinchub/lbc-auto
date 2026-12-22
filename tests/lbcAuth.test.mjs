@@ -6,7 +6,7 @@ test('post-login destination stays on the LBC Auto domain', () => {
   assert.equal(safeFromUrl('/Dashboard'), '/Dashboard');
   assert.equal(safeFromUrl('https://evil.example/phish'), '/Dashboard');
   assert.equal(safeFromUrl('//evil.example/phish'), '/Dashboard');
-  assert.equal(safeFromUrl('/login'), '/Dashboard');
+  assert.equal(safeFromUrl('/SignIn'), '/Dashboard');
   assert.equal(safeFromUrl(''), '/Dashboard');
 });
 

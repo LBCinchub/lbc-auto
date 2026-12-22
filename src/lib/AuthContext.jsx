@@ -17,7 +17,7 @@ export const startLogin = () => {
   // domain instead of being redirected to a third-party login page.
   // from_url = current page, so the user returns to the route they asked for.
   const from = `${window.location.pathname}${window.location.search}`;
-  window.location.assign(`/login?from_url=${encodeURIComponent(from)}`);
+  window.location.assign(`/SignIn?from_url=${encodeURIComponent(from)}`);
 };
 
 export const recentlyRedirectedToLogin = () => recentlyRedirected(sessionStorage);
