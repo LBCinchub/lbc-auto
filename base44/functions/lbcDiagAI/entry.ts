@@ -1,3 +1,4 @@
+import { invokeLbcAi } from '../../shared/lbcAi.ts';
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { resolveStaffScope, ownedScan, ownedPage, getOwned } from '../../shared/staffAssistant/scope.ts';
 
@@ -133,7 +134,7 @@ CRITICAL — Provide an "inspection_decision" section that gives the mechanic a 
 - post_repair_steps: what the mechanic must verify AFTER the repair (e.g., "Clear codes and road test for 10 mins", "Re-check live data for normal readings", "Confirm check engine light is off")
 - live_data_checks: a list of specific sensor/PID readings the mechanic should monitor with live data to confirm or rule out the diagnosis. Each entry must have: sensor (e.g., "Fuel Trim STFT Bank 1", "O2 Sensor B1S1 Voltage", "MAF Sensor g/s"), what_to_look_for (what reading confirms the problem, e.g., "STFT above +10% indicates lean condition"), and normal_range (e.g., "-5% to +5%"). Be specific to THIS vehicle's codes — don't give generic advice.`;
 
-      const result = await base44.integrations.Core.InvokeLLM({
+      const result = await invokeLbcAi(base44, {
         prompt,
         add_context_from_internet: true,
         model: "gemini_3_flash",
@@ -214,7 +215,7 @@ CRITICAL — Provide an "inspection_decision" section that gives the mechanic a 
       recent.map(m => (m.role === "user" ? "User: " : "Assistant: ") + m.content).join("\n") +
       "\n\nRespond to the latest message as LBC Auto AI. Keep all original scan context active. Reference the vehicle, scan codes, shop labor rate, and parts inventory when relevant.";
 
-    const result = await base44.integrations.Core.InvokeLLM({
+    const result = await invokeLbcAi(base44, {
       prompt,
       model: "gpt_5_mini",
     });

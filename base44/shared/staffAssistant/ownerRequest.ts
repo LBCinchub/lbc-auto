@@ -1,3 +1,4 @@
+import { invokeLbcAi } from '../lbcAi.ts';
 // Owner/scanner request for LBC Auto AI. Every outcome returns a non-empty `reply`; failures that a
 // read-only Retry can fix carry `retryable: true`. Diagnostics log codes only (no prompts or records).
 import { handleStaffTurn } from './handler.ts';
@@ -47,7 +48,7 @@ const fail = (code: string, reply: string, extra: any = {}) => ok({ reply, error
 export async function handleOwnerRequest({ base44, body, messages, mode, now = Date.now(), llmMs = LLM_MS }: any) {
   const user = await Promise.resolve().then(() => base44.auth.me()).catch(() => null);
   if (!user) return { status: 401, json: { reply: 'Sign In Again To Use LBC Auto AI.', error_code: 'unauthorized', retryable: false } };
-  const llm = (p: any) => withDeadline(Promise.resolve().then(() => base44.integrations.Core.InvokeLLM(p)), llmMs);
+  const llm = (p: any) => withDeadline(Promise.resolve().then(() => invokeLbcAi(base44, p)), llmMs);
   let shop: any = null;
   try {
     // Active shop = a verified membership of THIS session (re-checked on every call).
@@ -62,7 +63,7 @@ export async function handleOwnerRequest({ base44, body, messages, mode, now = D
     // Staff tools: owner chat only (never scanner, never customer mode). Identity = this session.
     if (mode === 'owner' && !image_base64 && !image_url) {
       try {
-        const webLlm = (p: any) => withDeadline(Promise.resolve().then(() => base44.integrations.Core.InvokeLLM(p)), MARKET_MS);
+        const webLlm = (p: any) => withDeadline(Promise.resolve().then(() => invokeLbcAi(base44, p)), MARKET_MS);
         const staff = await handleStaffTurn({ userDb: base44.entities, svc: base44.asServiceRole.entities, user, body, llm, webLlm, now });
         if (staff) return ok({ ...staff, shop, offer_appointment: false });
       } catch (e: any) {
