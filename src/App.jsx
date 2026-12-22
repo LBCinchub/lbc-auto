@@ -20,6 +20,7 @@ import InvoiceDetail from './pages/InvoiceDetail';
 import Settings from './pages/Settings';
 import PaymentWall from './pages/PaymentWall';
 import Landing from './pages/Landing';
+import Login from './pages/Login';
 import TechPortal from './pages/TechPortal';
 import CustomerProfile from './pages/CustomerProfile';
 import CustomerPortal from './pages/CustomerPortal';
@@ -225,7 +226,7 @@ const AuthenticatedApp = () => {
   }
 
   // PUBLIC ROUTES — bypass all auth, render immediately, no login required
-  const PUBLIC_PATHS = ['/CustomerPortal', '/lbc-customer', '/CustomerDashboard', '/TechPortal', '/lbc-team', '/TechDashboard', '/TechJobView', '/OfficeAssistant', '/landing', '/WebBookingWidget', '/privacy-policy', '/terms', '/PayInvoice'];
+  const PUBLIC_PATHS = ['/CustomerPortal', '/lbc-customer', '/CustomerDashboard', '/TechPortal', '/lbc-team', '/TechDashboard', '/TechJobView', '/OfficeAssistant', '/landing', '/WebBookingWidget', '/privacy-policy', '/terms', '/PayInvoice', '/login'];
   if (PUBLIC_PATHS.some(p => location.pathname.startsWith(p))) {
     return (
       <Routes>
@@ -242,6 +243,7 @@ const AuthenticatedApp = () => {
         <Route path="/terms" element={<TermsOfService />} />
         <Route path="/PayInvoice" element={<PayInvoice />} />
         <Route path="/landing" element={<Landing />} />
+        <Route path="/login" element={<Login />} />
       </Routes>
     );
   }
@@ -350,6 +352,7 @@ const AuthenticatedApp = () => {
         <Route path="/ChatInbox" element={<LayoutWrapper currentPageName="ChatInbox"><ChatInbox /></LayoutWrapper>} />
         <Route path="/PaymentWall" element={<PaymentWall />} />
         <Route path="/landing" element={<Landing />} />
+        <Route path="/login" element={<Login />} />
         <Route path="/TechPortal" element={<TechPortal />} />
         <Route path="/lbc-team" element={<TechPortal />} />
         <Route path="/CustomerProfile/:id" element={<CustomerProfile />} />
