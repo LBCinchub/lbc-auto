@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from "react";
+import { invokeLbcAi } from '@/lib/lbcAi';
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { Camera, X, ScanLine, Loader2, Upload, SwitchCamera } from "lucide-react";
@@ -101,7 +102,7 @@ export default function VinScanner({ onVinDetected, onClose }) {
     try {
       const file = blob instanceof File ? blob : new File([blob], "vin_scan.jpg", { type: "image/jpeg" });
       const { file_url } = await base44.integrations.Core.UploadFile({ file });
-      const result = await base44.integrations.Core.InvokeLLM({
+      const result = await invokeLbcAi({
         prompt: `Look at this image carefully. Find the VIN (Vehicle Identification Number) — it's typically a 17-character alphanumeric code found on the dashboard near the windshield, door jamb sticker, or engine bay. Extract the exact VIN characters. Then decode the VIN to get the vehicle's make, model, year, color, and engine type. Return all data.`,
         file_urls: [file_url],
         response_json_schema: {

@@ -1,3 +1,4 @@
+import { invokeLbcAi } from '../../shared/lbcAi.ts';
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 import { resolvePublicShop, publicReply, PUBLIC_BLOCKED_REPLY } from '../../shared/publicAssistant.ts';
 
@@ -53,7 +54,7 @@ Deno.serve(async (req) => {
     let booking_made = false;
 
     try {
-      const extraction = await sr.integrations.Core.InvokeLLM({
+      const extraction = await invokeLbcAi(sr, {
         prompt: `Extract booking information from this conversation. Return JSON only, no markdown.\n\nConversation:\n${recent.map((m: any) => (m.role === "user" ? "Customer: " : "Assistant: ") + m.content).join("\n")}\n\nExtract these fields. Use null for any field that is NOT clearly provided by the customer:\n- customer_name (full name)\n- customer_phone (phone number)\n- service_type (the service they want)\n- vehicle_info (year make model if mentioned)\n- preferred_date (YYYY-MM-DD if mentioned)\n- preferred_time (e.g. "10:00 AM" if mentioned)`,
         response_json_schema: {
           type: "object",
@@ -111,7 +112,7 @@ Deno.serve(async (req) => {
 
     // ── 2. Public reply for the verified shop (public facts only) ──────
     const aiResult = await publicReply({
-      entities: sr.entities, llm: (p: any) => sr.integrations.Core.InvokeLLM(p), body, messages: allMessages,
+      entities: sr.entities, llm: (p: any) => invokeLbcAi(sr, p), body, messages: allMessages,
     });
 
     const reply = aiResult?.reply || "I'm sorry, I didn't catch that. Could you repeat?";

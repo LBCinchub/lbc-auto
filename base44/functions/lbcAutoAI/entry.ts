@@ -1,3 +1,4 @@
+import { invokeLbcAi } from '../../shared/lbcAi.ts';
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.57';
 import { handleOwnerRequest } from '../../shared/staffAssistant/ownerRequest.ts';
 import { publicReply } from '../../shared/publicAssistant.ts';
@@ -40,7 +41,7 @@ Deno.serve(async (req) => {
     // no default shop. Only explicitly public shop facts reach the model.
     // ════════════════════════════════════════════════════════════
     const sr = base44.asServiceRole;
-    const out = await publicReply({ entities: sr.entities, llm: (p: any) => sr.integrations.Core.InvokeLLM(p), body, messages });
+    const out = await publicReply({ entities: sr.entities, llm: (p: any) => invokeLbcAi(sr, p), body, messages });
     return Response.json({ reply: out.reply, offer_appointment: out.offer_appointment, ...(out.blocked ? { error_code: out.blocked } : {}) }, { headers: CORS_HEADERS });
 
   } catch (err: any) {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { invokeLbcAi } from '@/lib/lbcAi';
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -107,7 +108,7 @@ export default function ScanMode({
       if (lookupDtc(c.code) || lookedUpRef.current.has(c.code)) return;
       lookedUpRef.current.add(c.code);
       try {
-        const result = await base44.integrations.Core.InvokeLLM({
+        const result = await invokeLbcAi({
           prompt: `You are LBC AUTO AI SCANNER. Look up this OBD2 code: ${c.code} for a ${vehicleDesc}. Return ONLY: code name, system, severity (HIGH/MEDIUM/LOW), top 3 likely causes, labor hours range, and estimated repair cost range in CAD. Be consistent — same code always gets same answer.`,
           add_context_from_internet: true,
           model: "gemini_3_flash",
