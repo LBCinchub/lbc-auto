@@ -13,8 +13,11 @@ export const startLogin = () => {
   if (loginRedirectStarted) return;
   loginRedirectStarted = true;
   sessionStorage.setItem(LOGIN_REDIRECT_KEY, String(Date.now()));
+  // LBC-owned sign-in page (Phase 1 auth): users stay on the LBC Auto
+  // domain instead of being redirected to a third-party login page.
   // from_url = current page, so the user returns to the route they asked for.
-  base44.auth.redirectToLogin(window.location.href);
+  const from = `${window.location.pathname}${window.location.search}`;
+  window.location.assign(`/login?from_url=${encodeURIComponent(from)}`);
 };
 
 export const recentlyRedirectedToLogin = () => recentlyRedirected(sessionStorage);
