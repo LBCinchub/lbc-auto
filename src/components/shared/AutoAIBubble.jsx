@@ -99,6 +99,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
   const [pendingImage, setPendingImage] = useState(null); // { file, preview }
   const [savePhoto, setSavePhoto] = useState(null); // { photoUri, preview, aiAnalysis }
   const [user, setUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [decisions, setDecisions] = useState({}); // message id -> "busy" | "done"
   const [shop, setShop] = useState(null); // verified active shop, as reported by the server
   const shopKeyRef = useRef(null);
@@ -127,7 +128,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
     } catch {}
   }, [messages, storageKey]);
 
-  useEffect(() => { base44.auth.me().then(setUser).catch(() => {}); }, []);
+  useEffect(() => { base44.auth.me().then(setUser).catch(() => setUser(null)).finally(() => setAuthChecked(true)); }, []);
 
   // Follow new content only when the user is already near the bottom.
   const followIfNear = () => {
@@ -275,6 +276,12 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
             onUnmountAutoFocus={(e) => { e.preventDefault(); returnFocusRef.current?.focus?.({ preventScroll: true }); }}>
             <div className="lbc-ai-panel" role="dialog" aria-label="LBC Auto AI Chat" aria-modal="false"
               onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); } }}>
+              {authChecked && !user && (
+                <div style={{ padding: "10px 14px", background: "#1a0f2e", borderBottom: "1px solid #7c3aed55", color: "#e9d5ff", fontSize: 13, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                  <span>Your session ended. Sign in to keep using LBC Auto AI.</span>
+                  <a href={`/login?from_url=${encodeURIComponent(location.pathname + location.search)}`} style={{ color: "#fff", fontWeight: 700, textDecoration: "underline", whiteSpace: "nowrap" }}>Sign in</a>
+                </div>
+              )}
               <AiChatHeader shop={shop} onMinimize={() => setOpen(false)} onNewChat={() => { try { localStorage.removeItem(storageKey); } catch { /* storage unavailable */ } setMessages([]); setInput(""); }} />
               {/* Messages: the only scroller in the panel */}
               <div className="lbc-ai-messages" ref={listRef} onScroll={handleListScroll} aria-live="off">
