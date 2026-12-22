@@ -25,7 +25,7 @@ export default function ScannerHeader({ isPro }) {
         <div className="flex items-center gap-2">
           {isPro && (
             <span className="flex items-center gap-1 bg-amber-500/15 text-amber-400 border border-amber-500/30 rounded-full px-3 py-1 text-xs font-bold">
-              <Crown className="w-3 h-3" /> PRO
+              <Crown className="w-3 h-3" /> FREE
             </span>
           )}
           <button

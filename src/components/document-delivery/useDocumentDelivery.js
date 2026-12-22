@@ -11,7 +11,7 @@ export default function useDocumentDelivery(documentType, documentId) {
   const [delivery, setDelivery] = useState(null);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const [locked, setLocked] = useState(null);   // Pro-only: set when the server refuses (never from a browser flag)
+  const [locked, setLocked] = useState(null);   // Set only if the server refuses (texting is free for everyone) (never from a browser flag)
   const keyRef = useRef(crypto.randomUUID());   // one per open window: repeats never resend
   const call = (payload) => base44.functions.invoke("sendDocumentPdf", { document_type: documentType, document_id: documentId, ...payload });
 

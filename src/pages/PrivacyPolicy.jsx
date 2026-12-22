@@ -65,7 +65,7 @@ const SECTIONS = [
   ]],
   [8, "Retention", [
     "We retain personal information only as long as necessary to fulfill the purposes for which it was collected, to meet legal or regulatory requirements, or to resolve disputes. When no longer needed, we securely destroy, anonymize, or aggregate the information.",
-    "Vehicle service records (repair orders, estimates, invoices, photos) are retained for the duration of the shop's active subscription plus 7 years for legal/audit purposes, unless a longer period is required by law.",
+    "Vehicle service records (repair orders, estimates, invoices, photos) are retained while the shop's account is active plus 7 years for legal/audit purposes, unless a longer period is required by law.",
     "On-chain blockchain data (Solana / $LBC transactions) cannot be deleted by nature of blockchain technology — this is a fundamental limitation. We do not control or modify blockchain data once a transaction is confirmed.",
   ]],
   [9, "Safeguards", [
