@@ -2,7 +2,7 @@
 export const PDF_ACTIVE = ["preparing", "queued", "sending"];
 export const TEXT_FINAL = ["delivered", "undelivered", "failed", "canceled", "unknown", "not_sent"];
 
-// Legacy denial codes for document texting (free for everyone now; kept for compatibility).
+// Server denial codes for the Pro-only document texting feature (see base44/shared/proEntitlement.ts).
 export const PRO_CODES = ["pro_required", "pro_unverified"];
 export function proLockOf(err) {
   const data = err?.response?.data;

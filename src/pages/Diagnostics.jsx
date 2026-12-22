@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { base44 } from "@/api/base44Client";
-import { Search, BarChart3, Settings, AlertTriangle } from "lucide-react";
+import { Microscope, Search, BarChart3, Settings, AlertTriangle } from "lucide-react";
 import { ELM327Client } from "@/lib/obd/elm327";
 import ScannerHeader from "@/components/scanner/ScannerHeader";
 import VehicleConnectionBanner from "@/components/scanner/VehicleConnectionBanner";
@@ -70,7 +70,7 @@ export default function Diagnostics() {
   const selectedVehicle = vehicles.find(v => v.id === vehicleId);
   const bleSupported = ELM327Client.isSupported();
   const laborRate = parseFloat(user?.labor_rate) || 120;
-  const isPro = true; // Free for everyone: every signed-in user gets full (former Pro) access.
+  const isPro = user?.plan_tier === "pro" || user?.plan_tier === "legacy";
 
   const { toast } = useToast();
   const {
@@ -403,6 +403,24 @@ ${monitors.length ? `<table>${monRows}</table>` : "<p class='muted'>Not availabl
     w.document.write(`<html><head><title>Customer Scan Explanation</title><style>body{font-family:Arial;padding:32px;line-height:1.55;color:#111}pre{white-space:pre-wrap;font-family:Arial}</style></head><body><h1>Vehicle Health Explanation</h1><p>${vehicleInfoStr}</p><pre>${safe}</pre></body></html>`);
     w.document.close(); w.focus(); setTimeout(() => w.print(), 250);
   };
+
+  // ── Pro gate ───────────────────────────────────────────────────────────
+  if (user && !isPro) {
+    return (
+      <div className="max-w-lg mx-auto mt-16 text-center space-y-4 bg-gray-900 border border-gray-800 rounded-xl p-8 relative overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-br from-sky-500/5 to-transparent pointer-events-none" />
+        <Microscope className="w-10 h-10 text-sky-400 mx-auto relative" />
+        <h2 className="text-xl font-bold text-white relative">LBC AUTO AI SCANNER</h2>
+        <p className="text-sky-400 text-sm font-semibold relative">Pro Feature</p>
+        <p className="text-gray-400 text-sm relative">
+          Live Bluetooth OBD2 scanning, AI-powered diagnosis, live data streaming, and bidirectional ECU commands are included on the Pro plan ($299/mo). You're currently on Basic.
+        </p>
+        <button onClick={() => (window.location.href = "/Billing")} className="bg-sky-600 hover:bg-sky-700 text-white px-6 py-2 rounded-lg font-semibold relative">
+          Upgrade to Pro
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 pb-20">
