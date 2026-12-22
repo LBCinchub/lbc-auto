@@ -64,7 +64,7 @@ export default function WebBookings({ appointments = [], user = null }) {
             <li className="flex items-center gap-2"><span className="text-emerald-400">✓</span> AI-powered booking widget</li>
             <li className="flex items-center gap-2"><span className="text-emerald-400">✓</span> Auto-synced with your dashboard</li>
             <li className="flex items-center gap-2"><span className="text-emerald-400">✓</span> Your logo, your branding</li>
-            <li className="flex items-center gap-2"><span className="text-emerald-400">✓</span> Included free for everyone</li>
+            <li className="flex items-center gap-2"><span className="text-emerald-400">✓</span> Included with Pro plan</li>
           </ul>
         </div>
 

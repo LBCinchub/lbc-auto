@@ -45,7 +45,7 @@ const navItems = [
   { name: "Appointments",  icon: Calendar,        page: "Appointments",     color: "from-amber-500 to-orange-500",  light: "bg-amber-50 text-amber-700 border-amber-200",     dark: "bg-amber-500/15 text-amber-400 border-amber-500/30", label: "text-amber-400" },
   { name: "Estimates",     icon: ClipboardList,   page: "Estimates",        color: "from-teal-500 to-emerald-600",  light: "bg-teal-50 text-teal-700 border-teal-200",        dark: "bg-teal-500/15 text-teal-400 border-teal-500/30",    label: "text-teal-400" },
   { name: "Repair Orders", icon: Wrench,          page: "RepairOrders",     color: "from-orange-500 to-red-500",    light: "bg-orange-50 text-orange-700 border-orange-200",  dark: "bg-orange-500/15 text-orange-400 border-orange-500/30", label: "text-orange-400" },
-  { name: "AI Scanner",    icon: Gauge,           page: "Diagnostics",      color: "from-fuchsia-500 to-pink-600",   light: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200", dark: "bg-fuchsia-500/15 text-fuchsia-400 border-fuchsia-500/30", label: "text-fuchsia-400" },
+  { name: "AI Scanner",    icon: Gauge,           page: "Diagnostics",      color: "from-fuchsia-500 to-pink-600",   light: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200", dark: "bg-fuchsia-500/15 text-fuchsia-400 border-fuchsia-500/30", label: "text-fuchsia-400", proOnly: true },
   { name: "Invoices",      icon: FileText,        page: "Invoices",         color: "from-emerald-500 to-green-600", light: "bg-emerald-50 text-emerald-700 border-emerald-200", dark: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30", label: "text-emerald-400" },
   { name: "Parts",         icon: Package,         page: "Parts",            color: "from-indigo-500 to-blue-600",   light: "bg-indigo-50 text-indigo-700 border-indigo-200",  dark: "bg-indigo-500/15 text-indigo-400 border-indigo-500/30", label: "text-indigo-400" },
   { name: "Parts Lookup",  icon: Search,          page: "PartsLookup",      color: "from-cyan-500 to-sky-600",      light: "bg-cyan-50 text-cyan-700 border-cyan-200",        dark: "bg-cyan-500/15 text-cyan-400 border-cyan-500/30",    label: "text-cyan-400" },
@@ -197,6 +197,11 @@ export default function Sidebar({ currentPage }) {
                           : item.label
                     )}>{item.name}</span>
                   )}
+                  {item.proOnly && user?.plan_tier !== "pro" && user?.plan_tier !== "legacy" && !collapsed && (
+                    <span className="ml-auto text-[9px] font-bold tracking-wide px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-400 border border-fuchsia-500/30 flex-shrink-0">
+                      PRO
+                    </span>
+                  )}
                   {item.name === "Chat Inbox" && unreadCount > 0 ? (
                     <>
                       {!collapsed && (
@@ -208,7 +213,7 @@ export default function Sidebar({ currentPage }) {
                         <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-red-500 rounded-full flex-shrink-0 border border-gray-950" />
                       )}
                     </>
-                  ) : isActive && !collapsed && (
+                  ) : isActive && !collapsed && !(item.proOnly && user?.plan_tier !== "pro" && user?.plan_tier !== "legacy") && (
                     <div className={cn("ml-auto w-1.5 h-1.5 rounded-full bg-gradient-to-br flex-shrink-0", item.color.replace("from-", "bg-").split(" ")[0])} />
                   )}
                 </Link>

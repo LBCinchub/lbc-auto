@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
+import { base44 } from '@/api/base44Client'
 import { pagesConfig } from './pages.config'
 import { BrowserRouter as Router, Navigate, Route, Routes, useNavigate, useLocation } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
@@ -17,6 +18,7 @@ import VehicleTimeline from './pages/VehicleTimeline';
 import RepairOrderDetail from './pages/RepairOrderDetail';
 import InvoiceDetail from './pages/InvoiceDetail';
 import Settings from './pages/Settings';
+import PaymentWall from './pages/PaymentWall';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import TechPortal from './pages/TechPortal';
@@ -87,7 +89,7 @@ const UpdateBanner = ({ user }) => {
   ];
 
   const features = [
-    { title: "LBC AUTO AI SCANNER", desc: "Diagnostics fully rebuilt. 3 modes: Scan Mode (full system DTC scan with AI holistic diagnosis), Live Data (16 sensors streaming real-time), Tech Mode (type commands like \"o2 reading\" or \"caliper test\"). Now supports EV/Hybrid vehicles.", badge: "FREE" },
+    { title: "LBC AUTO AI SCANNER", desc: "Diagnostics fully rebuilt. 3 modes: Scan Mode (full system DTC scan with AI holistic diagnosis), Live Data (16 sensors streaming real-time), Tech Mode (type commands like \"o2 reading\" or \"caliper test\"). Now supports EV/Hybrid vehicles.", badge: "PRO" },
     { title: "PHOTO & CAMERA IN AI CHAT", desc: "Take a photo or upload one directly in the AI assistant. AI analyzes damage, wear, parts, or DTC codes on your scanner screen." },
     { title: "CUSTOMER VEHICLE PHOTOS", desc: "Save any AI photo to a customer's profile. Full history — photos, AI notes, linked to estimates and repair orders." },
     { title: "PRINTABLE VEHICLE HISTORY REPORT", desc: "One click → clean printed report with full service history, photos, open balances. Email it directly to your customer." },
@@ -208,6 +210,15 @@ const AuthenticatedApp = () => {
   const { user, isLoadingAuth, isLoadingPublicSettings, authError } = useAuth();
   const location = useLocation();
 
+  useEffect(() => {
+    const isPublicLanding = location.pathname === '/' || location.pathname === '/landing';
+    if (user && !user.trial_started_date && !isPublicLanding) {
+      base44.functions.invoke('initializeUserTrial', {}).then((res) => {
+        if (res.data?.trial_started) base44.analytics.track({ eventName: 'trial_started' });
+      });
+    }
+  }, [user, location.pathname]);
+
   // The exact main-domain root is public. Do not add "/" to PUBLIC_PATHS,
   // because prefix matching would unintentionally expose every route.
   if (location.pathname === '/') {
@@ -261,7 +272,26 @@ const AuthenticatedApp = () => {
     return <AuthRedirect />;
   }
 
-  // LBC Auto is free for everyone: no trial, plan, or payment gate.
+  // Check trial and subscription status
+  if (user) {
+    const trialStarted = user.trial_started_date ? new Date(user.trial_started_date) : new Date(user.created_date);
+    const trialEndDate = new Date(trialStarted);
+    trialEndDate.setDate(trialEndDate.getDate() + 7);
+    const now = new Date();
+
+    if (now > trialEndDate && user.subscription_status !== 'active') {
+      return <Routes><Route path="*" element={<PaymentWall />} /></Routes>;
+    }
+
+    // Monthly billing check — active users get gated back to the payment wall
+    // once their 30-day period lapses without a renewal payment.
+    if (user.subscription_status === 'active' && user.setup_fee_paid && user.next_billing_date) {
+      const nextBillingDate = new Date(user.next_billing_date);
+      if (now > nextBillingDate) {
+        return <Routes><Route path="*" element={<PaymentWall />} /></Routes>;
+      }
+    }
+  }
 
   // Onboarding flow — new users only (before dashboard)
   // Existing users who already set up their shop profile are auto-skipped.
@@ -320,7 +350,7 @@ const AuthenticatedApp = () => {
         <Route path="/Diagnostics" element={<LayoutWrapper currentPageName="Diagnostics"><Diagnostics /></LayoutWrapper>} />
         <Route path="/Alignment" element={user?.role === "admin" && user?.alignment_lab_enabled === true ? <LayoutWrapper currentPageName="Alignment"><Alignment /></LayoutWrapper> : <Navigate to="/" replace />} />
         <Route path="/ChatInbox" element={<LayoutWrapper currentPageName="ChatInbox"><ChatInbox /></LayoutWrapper>} />
-        <Route path="/PaymentWall" element={<Navigate to="/" replace />} />
+        <Route path="/PaymentWall" element={<PaymentWall />} />
         <Route path="/landing" element={<Landing />} />
         <Route path="/SignIn" element={<Login />} />
         <Route path="/TechPortal" element={<TechPortal />} />

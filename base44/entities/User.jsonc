@@ -55,7 +55,7 @@
     },
     "trial_started_date": {
       "type": "string",
-      "description": "Legacy trial field — LBC Auto is free for everyone; ignored for access."
+      "description": "Date user started 7-day free trial"
     },
     "subscription_status": {
       "type": "string",
@@ -65,7 +65,7 @@
         "expired"
       ],
       "default": "trial",
-      "description": "Legacy subscription field — LBC Auto is free for everyone; ignored for access."
+      "description": "User subscription status"
     },
     "payment_transaction_id": {
       "type": "string",
@@ -87,7 +87,7 @@
         "pro",
         "legacy"
       ],
-      "description": "Legacy plan field — LBC Auto is free for everyone; ignored for access."
+      "description": "Monthly plan \u2014 basic ($199/mo, no AI Diagnostics), pro ($299/mo, all features including AI Diagnostics), or legacy (grandfathered pre-existing customer from before the new setup-fee + monthly billing model \u2014 FULL access including AI Diagnostics, no billing wall applied, for a limited transition period until we decide their permanent tier)."
     },
     "next_billing_date": {
       "type": "string",
