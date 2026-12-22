@@ -279,7 +279,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
               {authChecked && !user && (
                 <div style={{ padding: "10px 14px", background: "#1a0f2e", borderBottom: "1px solid #7c3aed55", color: "#e9d5ff", fontSize: 13, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                   <span>Your session ended. Sign in to keep using LBC Auto AI.</span>
-                  <a href={`/login?from_url=${encodeURIComponent(location.pathname + location.search)}`} style={{ color: "#fff", fontWeight: 700, textDecoration: "underline", whiteSpace: "nowrap" }}>Sign in</a>
+                  <a href={`/SignIn?from_url=${encodeURIComponent(location.pathname + location.search)}`} style={{ color: "#fff", fontWeight: 700, textDecoration: "underline", whiteSpace: "nowrap" }}>Sign in</a>
                 </div>
               )}
               <AiChatHeader shop={shop} onMinimize={() => setOpen(false)} onNewChat={() => { try { localStorage.removeItem(storageKey); } catch { /* storage unavailable */ } setMessages([]); setInput(""); }} />
