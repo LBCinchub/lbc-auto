@@ -18,7 +18,7 @@ export default function Landing() {
   useEffect(()=>{const old=document.title;document.title="LBC Auto | Complete Auto Repair Shop Management Software";let meta=document.querySelector('meta[name="description"]'),created=false;if(!meta){meta=document.createElement("meta");meta.name="description";document.head.appendChild(meta);created=true;}const prior=meta.content;meta.content="LBC Auto connects scheduling, customers, vehicles, repair orders, estimates, technicians, invoices, diagnostics, and customer communication in one secure shop management system.";return()=>{document.title=old;if(created)meta.remove();else meta.content=prior;}},[]);
   const navigate=useNavigate();
   // Returning shops with a valid saved session go straight in; only signed-out visitors see the login page.
-  const signIn=async()=>{if(base44.auth.hasToken()&&await base44.auth.isAuthenticated()){navigate("/Dashboard");return;}base44.auth.redirectToLogin("/Dashboard");};
+  const signIn=async()=>{if(base44.auth.hasToken()&&await base44.auth.isAuthenticated()){navigate("/Dashboard");return;}navigate("/login?from_url=%2FDashboard");};
   const startTour=()=>{setTourActive(true);requestAnimationFrame(()=>document.getElementById("tour")?.scrollIntoView({behavior:"smooth"}));};
   return <div className="lbc-landing"><TopTechBanner/><LandingNav open={navOpen} setOpen={setNavOpen} onSignIn={signIn}/><main><HeroSection onTour={startTour} onSignIn={signIn}/><PoweredByStrip/><ProductTour active={tourActive} setActive={setTourActive}/><WorkflowSection/><CapabilityMap/><RolesSection/><ProofSection/><PricingSection onStart={signIn}/><TrustSection/></main><LandingFooter onSignIn={signIn}/></div>;
 }
