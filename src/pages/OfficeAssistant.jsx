@@ -154,7 +154,7 @@ export default function OfficeAssistant() {
           <p className="font-semibold">{staff.name}</p>
         </div>
         <div className="flex items-center gap-4">
-          <a href="/login?from_url=%2FDashboard" className="text-sm font-semibold text-sky-400 hover:text-sky-300">
+          <a href="/SignIn?from_url=%2FDashboard" className="text-sm font-semibold text-sky-400 hover:text-sky-300">
             Owner sign in
           </a>
           <button onClick={logout} className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-300">
