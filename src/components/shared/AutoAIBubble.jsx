@@ -22,6 +22,8 @@ import AiAppointmentOffer from "@/components/staff-ai/AiAppointmentOffer";
 import { BotOrb } from "@/components/staff-ai/BotAvatar";
 import { injectAiChatStyles } from "@/components/staff-ai/aiChatStyles";
 import { requestAiReply } from "@/lib/aiChatRequest";
+import { VoiceBar, SpeakButton, useMicRecorder } from "@/components/staff-ai/VoiceControls";
+import { getStoredVoice, storeVoice, getStoredAutoSpeak, storeAutoSpeak, speakText, stopSpeaking } from "@/lib/lbcVoice";
 
 // Detail pages with a sticky bottom financial action bar — lift the widget above it.
 const DETAIL_PATTERN = /\/(EstimateDetail|RepairOrderDetail|InvoiceDetail)/i;
@@ -102,6 +104,11 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
   const [authChecked, setAuthChecked] = useState(false);
   const [decisions, setDecisions] = useState({}); // message id -> "busy" | "done"
   const [shop, setShop] = useState(null); // verified active shop, as reported by the server
+  const [voice, setVoice] = useState(getStoredVoice);
+  const [autoSpeak, setAutoSpeak] = useState(getStoredAutoSpeak);
+  const [voiceError, setVoiceError] = useState("");
+  // Replies already on screen (restored history) are never auto-spoken.
+  const spokenIdsRef = useRef(new Set(messages.map((m) => m.id).filter(Boolean)));
   const shopKeyRef = useRef(null);
   const queryClient = useQueryClient();
   const listRef  = useRef(null);
@@ -260,7 +267,26 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
     }
   };
 
-  const placeholder = pendingImage ? "Add A Note (Optional)…" : (vehicle ? `Ask About ${vehicle}…` : "Ask About Parts, Labor Time, Codes…");
+  // Mic dictation: transcript is sent as a normal chat message.
+  const mic = useMicRecorder({
+    onTranscript: (text) => { setVoiceError(""); sendMessage(text); },
+    onError: (msg) => setVoiceError(msg),
+  });
+
+  // Auto-speak: read each new AI reply aloud once, only while enabled.
+  useEffect(() => {
+    if (!autoSpeak) return;
+    const last = [...messages].reverse().find((m) => m.role === "assistant" && m.content && m.id);
+    if (!last || last.retry || spokenIdsRef.current.has(last.id)) return;
+    spokenIdsRef.current.add(last.id);
+    speakText(last.content, voice).catch(() => {});
+  }, [messages, autoSpeak, voice]);
+
+  useEffect(() => { if (!open) stopSpeaking(); }, [open]);
+
+  const placeholder = mic.state === "recording" ? "Listening… Tap The Mic To Send"
+    : mic.state === "transcribing" ? "Transcribing…"
+    : pendingImage ? "Add A Note (Optional)…" : (vehicle ? `Ask About ${vehicle}…` : "Ask About Parts, Labor Time, Codes…");
 
   return (
     <AiOverlayLayer>
@@ -283,6 +309,17 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
                 </div>
               )}
               <AiChatHeader shop={shop} onMinimize={() => setOpen(false)} onNewChat={() => { try { localStorage.removeItem(storageKey); } catch { /* storage unavailable */ } setMessages([]); setInput(""); }} />
+              <VoiceBar voice={voice} autoSpeak={autoSpeak}
+                onVoiceChange={(v) => { setVoice(v); storeVoice(v); }}
+                onAutoSpeakChange={(on) => {
+                  // Only replies that arrive after enabling are spoken.
+                  messages.forEach((m) => m.id && spokenIdsRef.current.add(m.id));
+                  setAutoSpeak(on); storeAutoSpeak(on);
+                  if (!on) stopSpeaking();
+                }} />
+              {voiceError && (
+                <div role="alert" style={{ padding: "8px 14px", background: "#2a0a0a", borderBottom: "1px solid #ef444455", color: "#fecaca", fontSize: 13, flexShrink: 0 }}>{voiceError}</div>
+              )}
               {/* Messages: the only scroller in the panel */}
               <div className="lbc-ai-messages" ref={listRef} onScroll={handleListScroll} aria-live="off">
                 {messages.length === 0 && <AiEmptyState vehicle={vehicle} pathname={location.pathname} onAsk={(q) => sendMessage(q)} />}
@@ -302,6 +339,9 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
                           showCopy={!m.staff?.confirmation}
                         />
                       ) : m.content}
+                      {m.role === "assistant" && m.content && !m.staff?.confirmation && (
+                        <div><SpeakButton text={m.content} voice={voice} /></div>
+                      )}
                       {m.role === "assistant" && m.estimateCapability && <StaffEstimateResult capability={m.estimateCapability} />}
                       {m.role === "assistant" && m.staff && (
                         <StaffToolResults staff={m.staff} decisionState={decisions[m.id]} onDecision={(d) => decide(m, d)} onAsk={(q) => sendMessage(q)} />
@@ -341,7 +381,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
               {/* Hidden file inputs */}
               <input ref={fileInputRef} type="file" accept="image/*" style={{ display:"none" }} onChange={handleFileSelect} />
               <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display:"none" }} onChange={handleFileSelect} />
-              <AiComposer inputRef={inputRef} value={input} onChange={setInput} onSend={() => sendMessage()} loading={loading} canSend={!!input.trim() || !!pendingImage} placeholder={placeholder} onCamera={() => cameraInputRef.current?.click()} onUpload={() => fileInputRef.current?.click()} />
+              <AiComposer inputRef={inputRef} value={input} onChange={setInput} onSend={() => sendMessage()} loading={loading} canSend={!!input.trim() || !!pendingImage} placeholder={placeholder} onCamera={() => cameraInputRef.current?.click()} onUpload={() => fileInputRef.current?.click()} micState={mic.state} onMic={() => { setVoiceError(""); mic.toggle(); }} />
             </div>
           </FocusScope>
         )}
