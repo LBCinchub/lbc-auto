@@ -23,6 +23,7 @@ import { BotOrb } from "@/components/staff-ai/BotAvatar";
 import { injectAiChatStyles } from "@/components/staff-ai/aiChatStyles";
 import { requestAiReply } from "@/lib/aiChatRequest";
 import { VoiceBar, SpeakButton, useMicRecorder } from "@/components/staff-ai/VoiceControls";
+import LiveTalk from "@/components/staff-ai/LiveTalk";
 import { getStoredVoice, storeVoice, getStoredAutoSpeak, storeAutoSpeak, speakText, stopSpeaking } from "@/lib/lbcVoice";
 
 // Detail pages with a sticky bottom financial action bar — lift the widget above it.
@@ -109,6 +110,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
   const [voiceError, setVoiceError] = useState("");
   // Replies already on screen (restored history) are never auto-spoken.
   const spokenIdsRef = useRef(new Set(messages.map((m) => m.id).filter(Boolean)));
+  const liveTalkRef = useRef(false); // Live Talk speaks replies itself; auto-speak must not double up
   const shopKeyRef = useRef(null);
   const queryClient = useQueryClient();
   const listRef  = useRef(null);
@@ -170,17 +172,18 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
   const removePendingImage = () => setPendingImage(null);
 
   // retryOf: a failed assistant reply to re-ask (read-only: the server will not prepare a change).
+  // Returns the reply text (Live Talk speaks it), or null when nothing was sent/answered.
   const sendMessage = async (text, retryOf = null) => {
-    if (loading) return;
+    if (loading) return null;
     let userMsg, history;
     if (retryOf) {
       const idx = messages.findIndex(m => m.id === retryOf.id);
-      if (idx < 1 || messages[idx - 1].role !== "user") return;
+      if (idx < 1 || messages[idx - 1].role !== "user") return null;
       history = messages.slice(0, idx);
       userMsg = history[history.length - 1];
     } else {
       const q = (text || input).trim();
-      if (!q && !pendingImage) return;
+      if (!q && !pendingImage) return null;
       if (!text) setInput(""); // a suggestion tap never wipes an unsent draft
       userMsg = { role: "user", content: q || "Please analyze this image.", image: pendingImage?.preview || null };
       history = [...messages, userMsg];
@@ -222,7 +225,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
       }
 
       const out = await requestAiReply((name, p) => base44.functions.invoke(name, p), payload);
-      if (seq !== requestSeqRef.current) return; // a newer request owns the chat: drop this reply
+      if (seq !== requestSeqRef.current) return null; // a newer request owns the chat: drop this reply
       if (!retryOf) setPendingImage(null);
 
       const data = out.data || {};
@@ -240,10 +243,12 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
       if (mismatch) { shopKeyRef.current = null; setShop(null); }
       if (nextShop?.key) { shopKeyRef.current = nextShop.key; setShop(nextShop); }
       setMessages((prev) => (switched ? [userMsg, assistantMsg] : [...prev, assistantMsg]));
+      return out.content || null;
     } catch (e) {
       console.error("AutoAI error:", e?.name || "error");
       if (seq === requestSeqRef.current)
         setMessages((prev) => [...prev, { id: `a${++msgIdRef.current}`, role: "assistant", content: "LBC Auto AI Is Unavailable Right Now. Nothing Was Changed. Tap Retry.", retry: !preview }]);
+      return null;
     } finally {
       if (seq === requestSeqRef.current)
         setLoading(false);
@@ -279,6 +284,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
     const last = [...messages].reverse().find((m) => m.role === "assistant" && m.content && m.id);
     if (!last || last.retry || spokenIdsRef.current.has(last.id)) return;
     spokenIdsRef.current.add(last.id);
+    if (liveTalkRef.current) return; // Live Talk is speaking this reply in its loop
     speakText(last.content, voice).catch(() => {});
   }, [messages, autoSpeak, voice]);
 
@@ -317,6 +323,7 @@ export default function AutoAIBubble({ vehicle = "", description = "", storageKe
                   setAutoSpeak(on); storeAutoSpeak(on);
                   if (!on) stopSpeaking();
                 }} />
+              <LiveTalk voice={voice} onSend={(text) => sendMessage(text)} onActiveChange={(on) => { liveTalkRef.current = on; }} />
               {voiceError && (
                 <div role="alert" style={{ padding: "8px 14px", background: "#2a0a0a", borderBottom: "1px solid #ef444455", color: "#fecaca", fontSize: 13, flexShrink: 0 }}>{voiceError}</div>
               )}
