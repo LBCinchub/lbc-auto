@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Mic, Square, Volume2, VolumeX, Loader2, Play } from "lucide-react";
+import { Mic, Square, Volume2, VolumeX, Loader2, Play, ChevronDown, Check } from "lucide-react";
 import { VOICE_GROUPS, speakText, stopSpeaking, transcribeAudio, fetchTtsAudio, playAudioData } from "@/lib/lbcVoice";
 
 // Voice UI for the LBC Auto AI chat: mic dictation in the composer,
@@ -146,12 +146,24 @@ export function SpeakButton({ text, voice }) {
 
 // Slim bar under the chat header: pick a voice (Women / Men / Neutral),
 // preview it, and toggle auto-speak replies.
+//
+// The picker is a custom grouped list, NOT a native select/optgroup element:
+// native optgroup labels are flattened away by some browsers (notably
+// mobile Safari's wheel picker) and by accessibility/DOM text extraction,
+// so users saw a flat list with no Women/Men labels. Rendering real
+// heading elements keeps "Women / Feminine", "Men / Masculine" and
+// "Neutral" visible in the live UI on every platform. The closed button
+// also shows the current voice's group, e.g. "Nova · Women / Feminine".
 const PREVIEW_TEXT = "Hi, I'm your LBC Auto assistant. How can I help your shop today?";
+
+const capVoice = (v) => (v ? v.charAt(0).toUpperCase() + v.slice(1) : v);
 
 export function VoiceBar({ voice, onVoiceChange, autoSpeak, onAutoSpeakChange }) {
   const [previewState, setPreviewState] = useState("idle"); // idle | loading | playing
+  const [pickerOpen, setPickerOpen] = useState(false);
   // Cache preview audio per voice for this session so replays are free.
   const previewCacheRef = useRef(new Map());
+  const currentGroup = VOICE_GROUPS.find((g) => g.voices.includes(voice));
 
   const preview = async () => {
     if (previewState !== "idle") { stopSpeaking(); setPreviewState("idle"); return; }
@@ -168,49 +180,104 @@ export function VoiceBar({ voice, onVoiceChange, autoSpeak, onAutoSpeakChange })
     setPreviewState("idle");
   };
 
+  const chooseVoice = (v) => {
+    onVoiceChange(v);
+    setPickerOpen(false);
+  };
+
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 12px", background: "#110a05", borderBottom: "1px solid #f9731633", flexShrink: 0, fontSize: 12.5, color: "#fed7aa", flexWrap: "wrap" }}>
-      <Volume2 style={{ width: 14, height: 14, flexShrink: 0 }} aria-hidden="true" />
-      <label htmlFor="lbc-voice-picker" style={{ whiteSpace: "nowrap" }}>Voice</label>
-      <select
-        id="lbc-voice-picker"
-        value={voice}
-        onChange={(e) => onVoiceChange(e.target.value)}
-        aria-label="AI voice"
-        style={{ background: "#1a0f06", color: "#ffedd5", border: "1px solid #f9731655", borderRadius: 8, padding: "3px 6px", fontSize: 12.5, textTransform: "capitalize" }}
-      >
-        {VOICE_GROUPS.map((group) => (
-          <optgroup key={group.label} label={group.label}>
-            {group.voices.map((v) => (
-              <option key={v} value={v} style={{ textTransform: "capitalize" }}>{v}</option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-      <button
-        type="button"
-        onClick={preview}
-        aria-label={previewState === "idle" ? `Preview the ${voice} voice` : "Stop voice preview"}
-        title="Preview voice"
-        style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, padding: "3px 10px", borderRadius: 999, cursor: "pointer", background: "transparent", border: "1px solid #f9731655", color: "#fed7aa" }}
-      >
-        {previewState === "loading"
-          ? <Loader2 style={{ width: 12, height: 12, animation: "spin 1s linear infinite" }} />
-          : previewState === "playing"
-            ? <VolumeX style={{ width: 12, height: 12 }} />
-            : <Play style={{ width: 12, height: 12 }} />}
-        {previewState === "playing" ? "Stop" : "Preview"}
-      </button>
-      <label style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: "auto", cursor: "pointer", whiteSpace: "nowrap" }}>
-        <input
-          type="checkbox"
-          checked={autoSpeak}
-          onChange={(e) => onAutoSpeakChange(e.target.checked)}
-          aria-label="Read AI replies aloud automatically"
-          style={{ accentColor: "#f97316" }}
-        />
-        Auto-speak
-      </label>
+    <div
+      style={{ padding: "6px 12px", background: "#110a05", borderBottom: "1px solid #f9731633", flexShrink: 0, fontSize: 12.5, color: "#fed7aa" }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && pickerOpen) { e.preventDefault(); e.stopPropagation(); setPickerOpen(false); }
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <Volume2 style={{ width: 14, height: 14, flexShrink: 0 }} aria-hidden="true" />
+        <span id="lbc-voice-picker-label" style={{ whiteSpace: "nowrap" }}>Voice</span>
+        <button
+          type="button"
+          id="lbc-voice-picker"
+          aria-labelledby="lbc-voice-picker-label lbc-voice-picker"
+          aria-haspopup="listbox"
+          aria-expanded={pickerOpen}
+          aria-controls="lbc-voice-picker-list"
+          onClick={() => setPickerOpen((o) => !o)}
+          style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "#1a0f06", color: "#ffedd5", border: "1px solid #f9731655", borderRadius: 8, padding: "3px 8px", fontSize: 12.5, cursor: "pointer", whiteSpace: "nowrap" }}
+        >
+          <span>{capVoice(voice)}{currentGroup ? ` · ${currentGroup.label}` : ""}</span>
+          <ChevronDown style={{ width: 13, height: 13, transform: pickerOpen ? "rotate(180deg)" : undefined }} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={preview}
+          aria-label={previewState === "idle" ? `Preview the ${voice} voice` : "Stop voice preview"}
+          title="Preview voice"
+          style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, padding: "3px 10px", borderRadius: 999, cursor: "pointer", background: "transparent", border: "1px solid #f9731655", color: "#fed7aa" }}
+        >
+          {previewState === "loading"
+            ? <Loader2 style={{ width: 12, height: 12, animation: "spin 1s linear infinite" }} />
+            : previewState === "playing"
+              ? <VolumeX style={{ width: 12, height: 12 }} />
+              : <Play style={{ width: 12, height: 12 }} />}
+          {previewState === "playing" ? "Stop" : "Preview"}
+        </button>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: "auto", cursor: "pointer", whiteSpace: "nowrap" }}>
+          <input
+            type="checkbox"
+            checked={autoSpeak}
+            onChange={(e) => onAutoSpeakChange(e.target.checked)}
+            aria-label="Read AI replies aloud automatically"
+            style={{ accentColor: "#f97316" }}
+          />
+          Auto-speak
+        </label>
+      </div>
+      {pickerOpen && (
+        <div
+          id="lbc-voice-picker-list"
+          role="listbox"
+          aria-label="AI voice"
+          style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8, maxHeight: 260, overflowY: "auto" }}
+        >
+          {VOICE_GROUPS.map((group) => (
+            <div key={group.label} role="group" aria-label={group.label}>
+              <div
+                data-voice-group={group.label}
+                style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.4, color: "#fdba74", marginBottom: 4 }}
+              >
+                {group.label}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {group.voices.map((v) => {
+                  const selected = v === voice;
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      aria-label={`${capVoice(v)} (${group.label})`}
+                      onClick={() => chooseVoice(v)}
+                      style={{
+                        display: "inline-flex", alignItems: "center", gap: 4,
+                        fontSize: 12.5, padding: "4px 10px", borderRadius: 999, cursor: "pointer",
+                        background: selected ? "#f97316" : "#1a0f06",
+                        color: selected ? "#1a0f06" : "#ffedd5",
+                        border: "1px solid #f9731655",
+                        fontWeight: selected ? 700 : 400,
+                      }}
+                    >
+                      {selected && <Check style={{ width: 12, height: 12 }} aria-hidden="true" />}
+                      {capVoice(v)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
