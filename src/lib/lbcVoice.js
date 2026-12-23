@@ -11,7 +11,7 @@ export const DEFAULT_VOICE = "nova";
 export const VOICE_GROUPS = [
   { label: "Women / Feminine", voices: ["nova", "coral", "shimmer"] },
   { label: "Men / Masculine", voices: ["onyx", "echo", "ash"] },
-  { label: "Neutral / Other", voices: ["alloy", "ballad", "fable", "sage", "verse"] },
+  { label: "Neutral", voices: ["alloy", "ballad", "fable", "sage", "verse"] },
 ];
 const VOICE_KEY = "lbc_voice";
 const AUTO_SPEAK_KEY = "lbc_voice_auto_speak";
