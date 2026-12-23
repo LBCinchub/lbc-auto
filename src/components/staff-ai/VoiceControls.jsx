@@ -244,7 +244,7 @@ export function VoiceBar({ voice, onVoiceChange, autoSpeak, onAutoSpeakChange })
             <div key={group.label} role="group" aria-label={group.label}>
               <div
                 data-voice-group={group.label}
-                style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: "#fdba74", marginBottom: 4 }}
+                style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.4, color: "#fdba74", marginBottom: 4 }}
               >
                 {group.label}
               </div>
