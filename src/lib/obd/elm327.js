@@ -1,4 +1,5 @@
 import { ELM_INIT_COMMANDS, ECU_RETRY_TIMEOUTS, FALLBACK_PROTOCOLS, ECU_NOT_RESPONDING_MESSAGE, wait, isConfirmedAdapterResponse, isSupportedPidResponse } from "@/lib/obd/obdInitialization";
+import { isAdapterErrorResponse, isValidObdFrame, validateLiveValue, validateDtcResponse, decodeDtcCode } from "./validateLiveData.js";
 
 /**
  * elm327.js — Web Bluetooth ELM327 OBD2 client.
@@ -300,7 +301,17 @@ export class ELM327Client {
           await this._sendCommand("ATSP0", 5000).catch(() => {}); // re-kick protocol search
           continue;
         }
-        return parseDTCResponse(response);
+        // Strict frame validation before any code is believed: a garbled
+        // or partial frame is a failed attempt (retry), never a source of
+        // plausible-looking codes the vehicle did not report.
+        const check = validateDtcResponse(response, 0x43);
+        if (check.noData) return []; // vehicle reported no stored codes
+        if (!check.valid) {
+          lastErr = new Error("Adapter sent garbled fault-code data.");
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        return check.codes;
       } catch (err) {
         lastErr = err;
         await new Promise((r) => setTimeout(r, 1500));
@@ -316,11 +327,11 @@ export class ELM327Client {
   async readPendingDTCs() {
     try {
       const response = await this._sendCommand("07", 15000);
-      if (/NO DATA|UNABLE TO CONNECT/i.test(response)) return [];
-      // Mode 07 response has no "47" prefix on some adapters — handle both
-      const clean = response.replace(/\s+/g, "").replace(/SEARCHING\.*/gi, "").trim();
-      const hex = clean.replace(/^47/i, "");
-      return parseDTCFromHex(hex);
+      // Strict validation, same as stored codes. Some adapters omit the
+      // "47" response prefix on this mode, so a missing prefix is allowed —
+      // but the payload still has to be clean hex that fully decodes.
+      const check = validateDtcResponse(response, 0x47, { allowMissingPrefix: true });
+      return check.valid ? check.codes : [];
     } catch (e) {
       return [];
     }
@@ -330,10 +341,8 @@ export class ELM327Client {
   async readPermanentDTCs() {
     try {
       const response = await this._sendCommand("0A", 15000);
-      if (/NO DATA|UNABLE TO CONNECT/i.test(response)) return [];
-      const clean = response.replace(/\s+/g, "").replace(/SEARCHING\.*/gi, "").trim();
-      const hex = clean.replace(/^4A/i, "");
-      return parseDTCFromHex(hex);
+      const check = validateDtcResponse(response, 0x4a, { allowMissingPrefix: true });
+      return check.valid ? check.codes : [];
     } catch (e) {
       return [];
     }
@@ -358,20 +367,30 @@ export class ELM327Client {
   async readLiveData() {
     const results = {};
 
+    // `validateKey` is the pids.js key for the same reading, where one
+    // exists: the decoded value must also pass the plausibility validation
+    // Live Data mode uses, not just the frame check.
     const jobs = [
-      { pid: "010C", key: "rpm", parse: (b) => ((b[0] * 256 + b[1]) / 4) },
-      { pid: "0105", key: "coolant_temp_c", parse: (b) => b[0] - 40 },
-      { pid: "010D", key: "speed_kph", parse: (b) => b[0] },
-      { pid: "012F", key: "fuel_level_pct", parse: (b) => Math.round((b[0] * 100) / 255) },
-      { pid: "0104", key: "engine_load_pct", parse: (b) => Math.round((b[0] * 100) / 255) },
-      { pid: "010F", key: "intake_temp_c", parse: (b) => b[0] - 40 },
+      { pid: "010C", key: "rpm", validateKey: "rpm", parse: (b) => ((b[0] * 256 + b[1]) / 4) },
+      { pid: "0105", key: "coolant_temp_c", validateKey: "coolant", parse: (b) => b[0] - 40 },
+      { pid: "010D", key: "speed_kph", validateKey: "speed", parse: (b) => b[0] },
+      { pid: "012F", key: "fuel_level_pct", validateKey: "fuel_level", parse: (b) => Math.round((b[0] * 100) / 255) },
+      { pid: "0104", key: "engine_load_pct", validateKey: null, parse: (b) => Math.round((b[0] * 100) / 255) },
+      { pid: "010F", key: "intake_temp_c", validateKey: "intake_temp", parse: (b) => b[0] - 40 },
     ];
 
     for (const job of jobs) {
       try {
         const response = await this._sendCommand(job.pid);
+        // Same strict gate as Live Data mode: adapter error text or a
+        // garbled frame is skipped, never turned into a reading.
+        if (!response || isAdapterErrorResponse(response)) continue;
+        if (!isValidObdFrame(response, 0x41)) continue;
         const bytes = parseOBDDataBytes(response, job.pid);
-        if (bytes) results[job.key] = job.parse(bytes);
+        if (!bytes || !bytes.length) continue;
+        const value = job.parse(bytes);
+        if (job.validateKey && !validateLiveValue(job.validateKey, value).ok) continue;
+        results[job.key] = value;
       } catch (e) {
         // skip unsupported PID, keep going
       }
@@ -505,7 +524,8 @@ export class ELM327Client {
       const clean = response.replace(/\s+/g, "").replace(/SEARCHING\.*/gi, "").trim();
       const hex = clean.replace(/^42/i, "");
       if (hex.length < 4) return null;
-      return { code: decodeDTC(hex.slice(0, 4)), raw: response };
+      const code = decodeDtcCode(hex.slice(0, 4));
+      return code ? { code, raw: response } : null;
     } catch (e) { return null; }
   }
 }
@@ -577,41 +597,12 @@ export function parseVINResponse(response) {
   return /^[A-HJ-NPR-Z0-9]{17}$/.test(vin) && !/^0+$/.test(vin) ? vin : null;
 }
 
-/** Decodes a raw Mode 03 response into human-readable DTC codes (e.g. "P0301"). */
+/**
+ * Decodes a raw Mode 03 response into human-readable DTC codes (e.g. "P0301").
+ * Kept for existing callers; now backed by the strict frame validator, so a
+ * garbled or partial response yields no codes instead of invented ones.
+ */
 export function parseDTCResponse(response) {
-  const clean = response.replace(/\s+/g, "").replace(/SEARCHING\.*/gi, "").trim();
-  const hex = clean.replace(/^43/i, ""); // strip the "43" mode-response prefix if present
-  const codes = [];
-
-  for (let i = 0; i + 4 <= hex.length; i += 4) {
-    const chunk = hex.slice(i, i + 4);
-    if (chunk === "0000") continue; // padding / no code
-    const code = decodeDTC(chunk);
-    if (code) codes.push({ raw: chunk, code });
-  }
-
-  return codes;
-}
-
-/** Parse a raw hex string (already stripped of mode prefix) into DTC codes. */
-function parseDTCFromHex(hex) {
-  const codes = [];
-  for (let i = 0; i + 4 <= hex.length; i += 4) {
-    const chunk = hex.slice(i, i + 4);
-    if (chunk === "0000") continue;
-    const code = decodeDTC(chunk);
-    if (code) codes.push({ raw: chunk, code });
-  }
-  return codes;
-}
-
-function decodeDTC(hexChunk) {
-  if (!/^[0-9A-Fa-f]{4}$/.test(hexChunk)) return null;
-  const firstByte = parseInt(hexChunk.slice(0, 2), 16);
-  const prefixBits = (firstByte & 0xc0) >> 6;
-  const prefixMap = ["P", "C", "B", "U"];
-  const prefix = prefixMap[prefixBits];
-  const firstDigit = (firstByte & 0x30) >> 4;
-  const rest = hexChunk.slice(1); // remaining 3 hex chars
-  return `${prefix}${firstDigit}${rest.toUpperCase()}`;
+  const check = validateDtcResponse(response, 0x43);
+  return check.valid ? check.codes : [];
 }

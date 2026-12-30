@@ -111,7 +111,7 @@ export default function LiveDataMode({ clientRef, connState, selectedVehicle, on
         // Keep polling all PIDs; the validator still rejects bad values.
       }
       try {
-        const info = await clientRef.current.getConnectionInfo();
+        const info = clientRef.current.getAdapterInfo();
         if (!cancelled && info?.protocol) setProtocol(info.protocol);
       } catch {
         // Protocol stays unknown; the badge says so.

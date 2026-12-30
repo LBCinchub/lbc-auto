@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { base44 } from "@/api/base44Client";
+import { isAdapterErrorResponse, isValidObdFrame, validateLiveValue } from "@/lib/obd/validateLiveData";
+import { raceWithDeadline, ScanTimeoutError } from "@/lib/obd/scanDeadline";
 
 const SCAN_TIMEOUT_MS = 120000;
 
@@ -19,12 +21,17 @@ export function useAutoConnectScan({ clientRef, connState }) {
   const [scanProgress, setScanProgress] = useState(0);
   const [scanLabel, setScanLabel] = useState("");
   const [scanResults, setScanResults] = useState(null);
+  const [scanError, setScanError] = useState("");
   const [reportReady, setReportReady] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [aiSummary, setAiSummary] = useState("");
   const cancelledRef = useRef(false);
   const forceEcuRetryRef = useRef(false);
   const runRef = useRef(null);
+  // Monotonic id of the latest scan run. A run that was superseded (retry,
+  // reconnect) or abandoned (deadline) is "stale": its late step results and
+  // finishScan calls must not touch state owned by the current run.
+  const runSeqRef = useRef(0);
 
   const dismissReport = useCallback(() => setReportOpen(false), []);
   const reopenReport = useCallback(() => setReportOpen(true), []);
@@ -35,6 +42,7 @@ export function useAutoConnectScan({ clientRef, connState }) {
     cancelledRef.current = false;
     setAutoVehicle(null);
     setScanResults(null);
+    setScanError("");
     setReportReady(false);
     setReportOpen(false);
     setAiSummary("");
@@ -87,9 +95,46 @@ export function useAutoConnectScan({ clientRef, connState }) {
     }
   };
 
+  /**
+   * Guarded scan runner. The step sequence runs against a hard deadline:
+   * if any single step hangs (adapter read that never settles, stalled VIN
+   * decode), the deadline rejects the run instead of leaving `scanning`
+   * set forever, and the failure lands on a visible error state the UI can
+   * show with a retry. `scanning` is reset in a finally block, so no exit
+   * path — success, error, timeout or cancellation — can strand it.
+   */
   const runAutoDetectAndScan = async () => {
     const client = clientRef.current;
-    if (!client) return;
+    if (!client) {
+      setScanning(false);
+      return;
+    }
+    const runId = ++runSeqRef.current;
+    const isStale = () => cancelledRef.current || runSeqRef.current !== runId;
+    setScanError("");
+    try {
+      await raceWithDeadline(() => runScanSteps(client, runId, isStale), SCAN_TIMEOUT_MS);
+    } catch (err) {
+      if (isStale()) return;
+      if (err instanceof ScanTimeoutError) {
+        // Abandon the run: in-flight steps check isStale() between steps
+        // and finishScan refuses stale runs, so nothing from this run can
+        // overwrite the error state afterwards.
+        cancelledRef.current = true;
+        setScanLabel("Scan timed out");
+        setScanError(
+          "The scan timed out after 2 minutes — the vehicle or adapter stopped responding. Check the ignition is ON and the adapter is fully seated, then retry."
+        );
+      } else {
+        setScanLabel("Scan failed");
+        setScanError(err?.message || "The scan failed unexpectedly. Please retry.");
+      }
+    } finally {
+      if (runSeqRef.current === runId) setScanning(false);
+    }
+  };
+
+  const runScanSteps = async (client, runId, isStale) => {
     const deadline = Date.now() + SCAN_TIMEOUT_MS;
     const timedOut = () => Date.now() > deadline;
 
@@ -103,7 +148,7 @@ export function useAutoConnectScan({ clientRef, connState }) {
         });
       }
       if (!client.ecuResponsive) {
-        return finishScan({ storedCodes: [], pendingCodes: [], permanentCodes: [], ecuResponsive: false, diagnosis: "Adapter connected, but vehicle ECU is not responding. Turn ignition ON / engine running, verify adapter is fully seated, then retry." }, null, null, null);
+        return finishScan(runId, { storedCodes: [], pendingCodes: [], permanentCodes: [], ecuResponsive: false, diagnosis: "Adapter connected, but vehicle ECU is not responding. Turn ignition ON / engine running, verify adapter is fully seated, then retry." }, null, null, null);
       }
     }
 
@@ -114,7 +159,7 @@ export function useAutoConnectScan({ clientRef, connState }) {
     const mileage = await client.readMileage().catch(() => null);
     let decoded = null;
     if (vin) decoded = await decodeVinNhtsa(vin);
-    if (cancelledRef.current) return;
+    if (isStale()) return;
 
     if (vin && decoded?.year && decoded?.make && decoded?.model) {
       setAutoVehicle({
@@ -130,29 +175,29 @@ export function useAutoConnectScan({ clientRef, connState }) {
       });
     }
 
-    if (cancelledRef.current || timedOut()) return finishScan({ storedCodes: [], pendingCodes: [], permanentCodes: [] }, vin, decoded, mileage);
+    if (isStale() || timedOut()) return finishScan(runId, { storedCodes: [], pendingCodes: [], permanentCodes: [] }, vin, decoded, mileage);
 
     // ── 2. Background scan ──
     setScanLabel("Reading stored fault codes...");
     setScanProgress(20);
     const stored = await client.readDTCs().catch(() => []);
-    if (cancelledRef.current || timedOut()) return finishScan({ storedCodes: stored }, vin, decoded, mileage);
+    if (isStale() || timedOut()) return finishScan(runId, { storedCodes: stored }, vin, decoded, mileage);
 
     setScanLabel("Reading pending fault codes...");
     setScanProgress(38);
     const pending = await client.readPendingDTCs().catch(() => []);
-    if (cancelledRef.current || timedOut()) return finishScan({ storedCodes: stored, pendingCodes: pending }, vin, decoded, mileage);
+    if (isStale() || timedOut()) return finishScan(runId, { storedCodes: stored, pendingCodes: pending }, vin, decoded, mileage);
 
     setScanLabel("Reading permanent fault codes...");
     setScanProgress(52);
     const permanent = await client.readPermanentDTCs().catch(() => []);
-    if (cancelledRef.current || timedOut()) return finishScan({ storedCodes: stored, pendingCodes: pending, permanentCodes: permanent }, vin, decoded, mileage);
+    if (isStale() || timedOut()) return finishScan(runId, { storedCodes: stored, pendingCodes: pending, permanentCodes: permanent }, vin, decoded, mileage);
 
     setScanLabel("Reading supported vehicle data...");
     setScanProgress(68);
     const supportedPids = await client.getSupportedPids().catch(() => new Set());
     const snapshot = await readLiveSnapshot(client, supportedPids);
-    if (cancelledRef.current || timedOut()) return finishScan({ storedCodes: stored, pendingCodes: pending, permanentCodes: permanent, liveSnapshot: snapshot }, vin, decoded, mileage);
+    if (isStale() || timedOut()) return finishScan(runId, { storedCodes: stored, pendingCodes: pending, permanentCodes: permanent, liveSnapshot: snapshot }, vin, decoded, mileage);
 
     setScanLabel("Checking emissions readiness...");
     setScanProgress(84);
@@ -165,7 +210,7 @@ export function useAutoConnectScan({ clientRef, connState }) {
       freezeFrame = await client.readFreezeFrame().catch(() => null);
     }
 
-    finishScan({ storedCodes: stored, pendingCodes: pending, permanentCodes: permanent, liveSnapshot: snapshot, emissions, freezeFrame }, vin, decoded, mileage);
+    finishScan(runId, { storedCodes: stored, pendingCodes: pending, permanentCodes: permanent, liveSnapshot: snapshot, emissions, freezeFrame }, vin, decoded, mileage);
   };
 
   runRef.current = runAutoDetectAndScan;
@@ -175,6 +220,7 @@ export function useAutoConnectScan({ clientRef, connState }) {
     if (!clientRef.current) return;
     cancelledRef.current = false;
     setScanResults(null);
+    setScanError("");
     setReportReady(false);
     setReportOpen(false);
     setAiSummary("");
@@ -185,8 +231,8 @@ export function useAutoConnectScan({ clientRef, connState }) {
     runRef.current?.();
   }, [clientRef]);
 
-  const finishScan = async (results, vin, decoded, mileage) => {
-    if (cancelledRef.current) return;
+  const finishScan = async (runId, results, vin, decoded, mileage) => {
+    if (cancelledRef.current || runSeqRef.current !== runId) return;
     // Ensure autoVehicle is set even on early-exit paths
     if (vin && decoded?.year && decoded?.make && decoded?.model && !autoVehicle) {
       setAutoVehicle({
@@ -215,13 +261,18 @@ export function useAutoConnectScan({ clientRef, connState }) {
   }, []);
 
   return {
-    autoVehicle, scanning, scanProgress, scanLabel, scanResults,
+    autoVehicle, scanning, scanProgress, scanLabel, scanResults, scanError,
     ecuIssue: scanResults?.ecuResponsive === false,
     reportReady, reportOpen, dismissReport, reopenReport, aiSummary, setAiSummary, restartScan, setManualVehicle,
   };
 }
 
-/** Read the 4 key snapshot PIDs (RPM, coolant, battery, throttle) for the report. */
+/**
+ * Read the 4 key snapshot PIDs (RPM, coolant, battery, throttle) for the
+ * report. Every response passes the same strict validation as Live Data
+ * mode — adapter error text, a garbled frame, an unsupported PID or an
+ * implausible value is dropped, never printed on the report as a reading.
+ */
 async function readLiveSnapshot(client, supportedPids) {
   const pids = [
     { pid: "010C", key: "rpm", parse: (b) => Math.round((b[0] * 256 + b[1]) / 4) },
@@ -234,9 +285,13 @@ async function readLiveSnapshot(client, supportedPids) {
     if (supportedPids.size && !supportedPids.has(p.pid)) continue;
     try {
       const response = await client.readPID(p.pid);
-      if (/NO DATA|UNABLE TO CONNECT|ERROR/i.test(response)) continue;
+      if (!response || isAdapterErrorResponse(response)) continue;
+      if (!isValidObdFrame(response, 0x41)) continue;
       const bytes = client.parsePIDResponse(response, p.pid);
-      if (bytes) out[p.key] = p.parse(bytes);
+      if (!bytes || !bytes.length) continue;
+      const value = p.parse(bytes);
+      if (!validateLiveValue(p.key, value, supportedPids).ok) continue;
+      out[p.key] = value;
     } catch (e) { /* skip unsupported */ }
   }
   return out;
