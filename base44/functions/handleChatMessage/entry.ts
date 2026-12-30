@@ -148,29 +148,11 @@ Deno.serve(async (req) => {
       source: "widget",
     });
 
-    // ── 5. Send summary email to shop owner if booking was made ────────
-    if (booking_made) {
-      try {
-        const conversationSummary = recent
-          .map((m: any) => (m.role === "user" ? "Customer: " : "AI: ") + m.content)
-          .join("\n");
-
-        await sr.integrations.Core.SendEmail({
-          to: shop_email,
-          subject: "🤖 AI Chat Booking — " + extractedName + " · " + extractedService,
-          body: "New booking from AI Chat Widget!\n\n" +
-            "Customer: " + extractedName + "\n" +
-            "Phone: " + extractedPhone + "\n" +
-            "Service: " + extractedService + "\n" +
-            "Vehicle: " + (extractedVehicle || "Not specified") + "\n\n" +
-            "AI Conversation Summary:\n" + conversationSummary + "\n\n" +
-            "View conversation in LBC Auto dashboard → Chat Inbox",
-          from_name: "LBC Auto AI",
-        });
-      } catch (e) {
-        console.error("Summary email failed:", e);
-      }
-    }
+    // ── 5. No automatic summary email (owner directive, Dec 30 2026) ───
+    // LBC Auto must not send SMS or email automatically — every message requires
+    // an explicit click in the UI. A booking made here used to email a summary to
+    // the shop owner; it no longer does. The booking and the full conversation are
+    // saved above and are visible in the dashboard Chat Inbox.
 
     // ── 6. Return ──────────────────────────────────────────────────────
     return Response.json(

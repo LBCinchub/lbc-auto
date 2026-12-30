@@ -131,7 +131,13 @@ test("source guards: no first-user lookup, admin-only entry points, no duplicate
     assert.ok(!/User\.list|users\[0\]/.test(src));
     assert.ok(/user\.role !== 'admin'/.test(src));
   }
-  assert.ok(inv.includes("runAutoNotify('invoice'") && ro.includes("runAutoNotify('repair_order'"));
+  // Owner directive (Dec 30 2026): automatic notifications are retired. The workflow
+  // entry points must not reach the shared sender at all — they return the disabled
+  // skip, and their code (comments stripped) references no sending mechanism.
+  assert.ok(!inv.includes("runAutoNotify") && !ro.includes("runAutoNotify"));
+  assert.ok(inv.includes("automatic_notifications_disabled") && ro.includes("automatic_notifications_disabled"));
+  assert.ok(!/twilio|sendSMS|SendEmail/i.test(inv.replace(/\/\/.*$/gm, "")));
+  assert.ok(!/twilio|sendSMS|SendEmail/i.test(ro.replace(/\/\/.*$/gm, "")));
   // The overlapping workflow's function can no longer text anyone.
   assert.ok(!/twilio|sendSMS|fetch\(|SendEmail|Customer/i.test(legacy.replace(/\/\/.*$/gm, "")));
   const shared = readFileSync("base44/shared/autoNotify.ts", "utf8");
