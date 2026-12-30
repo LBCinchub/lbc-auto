@@ -193,6 +193,89 @@ const DTC_SYSTEMS = {
 };
 
 /**
+ * Decode one 4-hex-character DTC chunk (2 bytes) into a code such as
+ * "P0301". Returns null for anything that is not exactly 4 hex characters,
+ * so a garbled chunk can never become a code.
+ */
+export function decodeDtcCode(hexChunk) {
+  if (!/^[0-9A-Fa-f]{4}$/.test(String(hexChunk ?? ""))) return null;
+  const chunk = String(hexChunk).toUpperCase();
+  const firstByte = parseInt(chunk.slice(0, 2), 16);
+  const prefixBits = (firstByte & 0xc0) >> 6;
+  const prefix = ["P", "C", "B", "U"][prefixBits];
+  const firstDigit = (firstByte & 0x30) >> 4;
+  return `${prefix}${firstDigit}${chunk.slice(1)}`;
+}
+
+/**
+ * Strictly validate a raw fault-code response (Mode 03 stored, Mode 07
+ * pending, Mode 0A permanent) before any code in it is shown.
+ *
+ * The old parser stripped whitespace, dropped an optional mode prefix and
+ * decoded whatever 4-character chunks remained — so CAN headers, line noise
+ * or a partial frame could turn into plausible-looking fault codes that the
+ * vehicle never reported. This validator instead requires, per response
+ * line: pure hex only, the expected response-mode byte (43 / 47 / 4A) at
+ * the start — unless `allowMissingPrefix` is set for adapters known to omit
+ * it on Mode 07/0A — and a payload that is a whole number of 2-byte codes,
+ * each of which must decode. Anything else is rejected whole: a partially
+ * garbled frame yields no codes at all rather than some real-looking ones.
+ *
+ * Returns { valid, codes, reason, noData }:
+ * - valid: true and codes is an array of { raw, code } (possibly empty —
+ *   a well-formed frame whose payload is all padding means "no codes").
+ * - noData: true when the adapter answered "NO DATA" (or only SEARCHING
+ *   status text): the vehicle reported nothing for this mode. Callers may
+ *   treat that as an empty result; it is never a code.
+ * - otherwise valid is false and reason is BAD_DATA_MESSAGE.
+ */
+export function validateDtcResponse(raw, expectedMode = 0x43, { allowMissingPrefix = false } = {}) {
+  const invalid = (reason) => ({ valid: false, codes: [], reason, noData: false });
+  if (typeof raw !== "string") return invalid(BAD_DATA_MESSAGE);
+  // "SEARCHING..." is adapter status text emitted while the protocol search
+  // runs; it can precede a real frame in the same response. Remove it before
+  // judging the rest — what remains must stand on its own as a frame.
+  const text = raw.toUpperCase().replace(/SEARCHING\.*/g, " ");
+  if (isAdapterErrorResponse(text)) {
+    if (text.includes("NO DATA")) {
+      return { valid: false, codes: [], reason: NO_DATA_MESSAGE, noData: true };
+    }
+    return invalid(BAD_DATA_MESSAGE);
+  }
+  const prefix = expectedMode.toString(16).toUpperCase().padStart(2, "0");
+  const lines = text
+    .split(/[\r\n]+/)
+    .map((line) => line.replace(/^\s*[0-9A-F]+:\s*/, "").trim())
+    .filter(Boolean);
+  if (!lines.length) {
+    return { valid: false, codes: [], reason: NO_DATA_MESSAGE, noData: true };
+  }
+  const codes = [];
+  for (const line of lines) {
+    if (/[^0-9A-F\s]/.test(line)) return invalid(BAD_DATA_MESSAGE);
+    const cleaned = line.replace(/[^0-9A-F]/g, "");
+    if (!cleaned.length || cleaned.length % 2 !== 0) return invalid(BAD_DATA_MESSAGE);
+    let payload;
+    if (cleaned.startsWith(prefix)) {
+      payload = cleaned.slice(2);
+    } else if (allowMissingPrefix) {
+      payload = cleaned;
+    } else {
+      return invalid(BAD_DATA_MESSAGE);
+    }
+    if (payload.length % 4 !== 0) return invalid(BAD_DATA_MESSAGE);
+    for (let i = 0; i + 4 <= payload.length; i += 4) {
+      const chunk = payload.slice(i, i + 4);
+      if (chunk === "0000") continue; // padding / no code in this slot
+      const code = decodeDtcCode(chunk);
+      if (!code) return invalid(BAD_DATA_MESSAGE);
+      codes.push({ raw: chunk, code });
+    }
+  }
+  return { valid: true, codes, reason: null, noData: false };
+};
+
+/**
  * Plain-language description for a fault code. Uses the local DTC database
  * when it knows the code. For an unknown code it says only which system the
  * code belongs to and that it is not in the local database — it never

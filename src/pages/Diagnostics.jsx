@@ -74,7 +74,7 @@ export default function Diagnostics() {
 
   const { toast } = useToast();
   const {
-    autoVehicle, scanning, scanProgress, scanLabel, scanResults, ecuIssue,
+    autoVehicle, scanning, scanProgress, scanLabel, scanResults, scanError, ecuIssue,
     reportReady, reportOpen, dismissReport, reopenReport, aiSummary, setAiSummary, restartScan, setManualVehicle,
   } = useAutoConnectScan({ clientRef, connState });
 
@@ -359,7 +359,7 @@ ${monitors.length ? `<table>${monRows}</table>` : "<p class='muted'>Not availabl
     codes: allScanCodes(), vehicle: { ...autoVehicle, vehicle_id: vehicleId || undefined, customer_id: customerId || undefined },
     liveSnapshot: scanResults?.liveSnapshot || null, freezeFrame: scanResults?.freezeFrame || null,
     readiness: scanResults?.emissions?.monitors || [], timestamp: new Date(sessionStart || Date.now()).toISOString(),
-    healthSummary: aiSummary, healthScore: scanResults?.healthScore ?? null,
+    healthSummary: aiSummary,
     healthResult: scanResults?.ecuResponsive === false ? "Limited scan — ECU unavailable" : allScanCodes().length ? "Faults detected" : "No faults detected",
     protocolAttempts: clientRef.current?.protocolAttempts || scanResults?.protocolAttempts || (protocol ? [protocol] : []),
     scanReportId, customerId, vehicleId, shopEmail: user?.email, laborRate,
@@ -515,6 +515,7 @@ ${monitors.length ? `<table>${monRows}</table>` : "<p class='muted'>Not availabl
           scanning={scanning}
           scanProgress={scanProgress}
           scanLabel={scanLabel}
+          scanError={scanError}
           reportReady={reportReady}
           onConnect={handleConnect}
           onOpenVehiclePanel={() => setShowVehiclePanel(!showVehiclePanel)}

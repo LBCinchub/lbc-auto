@@ -22,7 +22,7 @@ const SCAN_STEPS = [
  * persists across tab switches.
  */
 export default function ScanSessionFlow({
-  connState, connError, connectionStep, ecuIssue, autoVehicle, scanning, scanProgress, scanLabel, reportReady,
+  connState, connError, connectionStep, ecuIssue, autoVehicle, scanning, scanProgress, scanLabel, scanError, reportReady,
   onConnect, onOpenVehiclePanel, onEnterVehicleManually, onReopenReport, onStartNewScan, onAskConnectionHelp,
 }) {
   const [elapsed, setElapsed] = useState(0);
@@ -102,12 +102,41 @@ export default function ScanSessionFlow({
     );
   }
 
+  // ── Scan failed (error or deadline) — never a silent stuck screen ──
+  if (connState === "connected" && scanError && !scanning) {
+    return (
+      <StagePanel icon={AlertTriangle} iconColor="text-red-400" iconBg="bg-red-500/15">
+        <h2 className="text-white font-bold text-lg mb-1">Scan Failed</h2>
+        <p className="text-gray-300 text-sm mb-4 max-w-md mx-auto">{scanError}</p>
+        <div className="flex flex-wrap gap-2 justify-center">
+          {/* Native buttons, not the shared Button: Button's typing is broken
+              repo-wide (every usage is a TS2322), so new panels use plain
+              buttons with the same classes to avoid adding new type errors. */}
+          <button onClick={onStartNewScan} className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors h-9 px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white"><RefreshCw className="w-4 h-4" /> Retry Scan</button>
+          <button onClick={onEnterVehicleManually} className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors h-9 px-4 py-2 border border-gray-700 text-gray-300 hover:bg-gray-800"><Car className="w-4 h-4" /> Enter Vehicle Manually</button>
+          <button onClick={() => onAskConnectionHelp(scanError)} className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors h-9 px-4 py-2 border border-red-500/40 text-red-300 hover:bg-gray-800">Ask AI Why Scan Failed</button>
+        </div>
+      </StagePanel>
+    );
+  }
+
   // ── Vehicle identification ──
   if (connState === "connected" && scanning && !autoVehicle) {
     return (
       <StagePanel icon={Car} iconColor="text-teal-400" iconBg="bg-teal-500/15" loading>
-        <h2 className="text-white font-bold text-lg mb-1">Identifying Vehicle…</h2>
+        <div className="flex items-center justify-between mb-1">
+          <h2 className="text-white font-bold text-lg">Identifying Vehicle…</h2>
+          <span className="text-teal-400 font-mono text-sm font-bold">{scanProgress}%</span>
+        </div>
         <p className="text-gray-400 text-sm mb-4">{scanLabel || "Reading VIN and mileage from ECU…"}</p>
+        <div className="flex items-center gap-3 mb-4 max-w-xs mx-auto">
+          <div className="flex-1 h-2 bg-gray-800 rounded-full overflow-hidden">
+            <div className="h-full bg-teal-500 rounded-full transition-all duration-500" style={{ width: `${scanProgress}%` }} />
+          </div>
+          <span className="text-xs text-gray-500 font-mono shrink-0">
+            {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
+          </span>
+        </div>
         <div className="space-y-1.5 text-left max-w-xs mx-auto">
           <StatusLine done>Connecting to adapter</StatusLine>
           <StatusLine done>Initializing adapter</StatusLine>
@@ -116,6 +145,7 @@ export default function ScanSessionFlow({
           <StatusLine done>Reading supported PIDs</StatusLine>
           <StatusLine active>Vehicle identified / reading details</StatusLine>
         </div>
+        <p className="text-xs text-gray-500 mt-4">Still working — reading the vehicle can take a minute. Keep the ignition ON.</p>
       </StagePanel>
     );
   }
@@ -185,7 +215,23 @@ export default function ScanSessionFlow({
     );
   }
 
-  if (connState === "connected" && !autoVehicle && !scanning) return null;
+  // ── Connected, no scan running and no vehicle identified yet ──
+  // (Previously this state returned null — a literally blank page.)
+  if (connState === "connected" && !autoVehicle && !scanning) {
+    return (
+      <StagePanel icon={Car} iconColor="text-teal-400" iconBg="bg-teal-500/15">
+        <h2 className="text-white font-bold text-lg mb-1">Connected — Vehicle Not Identified</h2>
+        <p className="text-gray-400 text-sm mb-4 max-w-md mx-auto">
+          The adapter is connected, but no vehicle has been identified yet. Run the scan, or enter the vehicle manually.
+        </p>
+        <div className="flex flex-wrap gap-2 justify-center">
+          <button onClick={onStartNewScan} className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors h-9 px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white"><ScanLine className="w-4 h-4" /> Run Scan</button>
+          <button onClick={onEnterVehicleManually} className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors h-9 px-4 py-2 border border-gray-700 text-gray-300 hover:bg-gray-800"><Car className="w-4 h-4" /> Enter Vehicle Manually</button>
+          <button onClick={onOpenVehiclePanel} className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors h-9 px-4 py-2 border border-gray-700 text-gray-300 hover:bg-gray-800">Select Existing Vehicle</button>
+        </div>
+      </StagePanel>
+    );
+  }
 
   // ── Landing (default) ──
   return (
@@ -221,7 +267,7 @@ export default function ScanSessionFlow({
   );
 }
 
-function StagePanel({ icon: Icon, iconColor, iconBg, loading, children }) {
+function StagePanel({ icon: Icon, iconColor, iconBg, loading = false, children }) {
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 text-center">
       <div className={`w-14 h-14 mx-auto mb-4 rounded-2xl ${iconBg} flex items-center justify-center relative`}>
@@ -235,7 +281,7 @@ function StagePanel({ icon: Icon, iconColor, iconBg, loading, children }) {
   );
 }
 
-function StatusLine({ done, active, children }) {
+function StatusLine({ done = false, active = false, children }) {
   return (
     <div className="flex items-center gap-2 text-sm">
       {done ? (
