@@ -333,6 +333,22 @@ export function isValidVin(vin) {
   if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(cleaned)) return false;
   return new Set(cleaned).size > 1;
 }
+
+/**
+ * Format the adapter supply voltage (ELM327 ATRV) for display. The OBD
+ * client returns the raw ATRV response — a string like "12.4V" — never a
+ * number, so display code must never call Number methods (toFixed etc.) on
+ * it directly: doing so throws during render and, with no error boundary in
+ * the app, unmounts the whole tree back to the boot splash. Returns a
+ * "12.4 V" label for anything that starts with a parseable number, and
+ * null when there is no usable reading (caller shows its placeholder).
+ */
+export function formatAdapterVoltage(voltage) {
+  if (voltage == null) return null;
+  const value = typeof voltage === "number" ? voltage : parseFloat(String(voltage).trim());
+  if (!Number.isFinite(value)) return null;
+  return `${value.toFixed(1)} V`;
+}
 // Plausible ranges for the extended PIDs added in Dec 2026 (PR #4
 // follow-up). PLAUSIBLE_RANGES is a plain object, so the new entries are
 // added here; validateLiveValue/validateLiveData then treat the new
