@@ -1,8 +1,12 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
-import { runAutoNotify, liveDeps } from '../../shared/autoNotify.ts';
 
-// Repair Order Status Notifications workflow: one message per real status change.
-// Shop, preferences and customer are resolved from the saved repair order (see shared/autoNotify.ts).
+// Retired sender (owner directive, Dec 30 2026): LBC Auto must not send SMS or email
+// automatically — every customer message requires an explicit click in the UI.
+// This workflow used to text/email customers on every repair order status change,
+// via shared/autoNotify.ts. It now never sends anything. Staff can still message the
+// customer manually from the repair order screen (Send SMS, pickup text, document
+// text/PDF — all explicit clicks). Same pattern as the retired sendRepairStatusUpdate
+// function.
 Deno.serve(async (req) => {
     try {
         const base44 = createClientFromRequest(req);
@@ -10,9 +14,7 @@ Deno.serve(async (req) => {
         if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
         if (user.role !== 'admin') return Response.json({ error: 'Forbidden' }, { status: 403 });
 
-        const payload = await req.json();
-        const result = await runAutoNotify('repair_order', payload, liveDeps(base44));
-        return Response.json({ success: true, ...result });
+        return Response.json({ success: true, sent: [], skipped: 'automatic_notifications_disabled' });
     } catch (error) {
         return Response.json({ error: error.message }, { status: 500 });
     }
