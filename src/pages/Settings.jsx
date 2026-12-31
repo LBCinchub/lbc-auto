@@ -9,6 +9,7 @@ import { useTheme } from "@/lib/ThemeContext";
 import LegacyPortalMigrationPanel from "@/components/settings/LegacyPortalMigrationPanel";
 import QuickNotesManager from "@/components/settings/QuickNotesManager";
 import StripePaymentsSettings from "@/components/settings/StripePaymentsSettings";
+import ShopEmailSettings from "@/components/settings/ShopEmailSettings";
 
 const NOTIF_SETTINGS = [
   {
@@ -372,6 +373,8 @@ export default function Settings() {
         </div>
 
         <StripePaymentsSettings />
+
+        <ShopEmailSettings />
 
         {/* Email + Google Review */}
         <div className="space-y-3 pt-2 border-t border-gray-800">

@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
+import { getShopGmailAccess } from '../../shared/shopMail.ts';
 
 function fmt(n: number) { return `$${(parseFloat(String(n)) || 0).toFixed(2)}`; }
 function fmtDate(d: string) {
@@ -293,12 +294,27 @@ export default async function(req: Request): Promise<Response> {
     const { photos, inline } = await resolveEmailPhotos(base44, vehiclePhotos || []);
     const { subject, html } = buildReportHTML(customer, vehicles, invoices, repairOrders, photos, shopInfo);
 
-    const { accessToken } = await base44.asServiceRole.connectors.getConnection("gmail");
-    const profileRes = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    const profile = await profileRes.json();
-    const fromEmail = profile.emailAddress;
+    // Sender: the shop's own Gmail when connected, otherwise the app's central Gmail connection
+    // (unchanged fallback). A connected shop whose Google grant stopped working gets an error
+    // here instead of a report silently sent from the central address.
+    const shopAccess = await getShopGmailAccess(
+      base44.asServiceRole.entities,
+      String(user.email || "").toLowerCase()
+    );
+    let accessToken: string;
+    let fromEmail: string;
+    if (shopAccess) {
+      accessToken = shopAccess.accessToken;
+      fromEmail = shopAccess.fromEmail;
+    } else {
+      const connection = await base44.asServiceRole.connectors.getConnection("gmail");
+      accessToken = connection.accessToken;
+      const profileRes = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const profile = await profileRes.json();
+      fromEmail = profile.emailAddress;
+    }
 
     const mime = buildMimeMessage(to, `${shopInfo.business_name || "LBC Auto"} <${fromEmail}>`, subject, html, inline);
 

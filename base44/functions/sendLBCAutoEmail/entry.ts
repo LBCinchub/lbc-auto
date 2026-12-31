@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
+import { getShopGmailAccess } from '../../shared/shopMail.ts';
 
 // ─── HTML Email Builder ────────────────────────────────────────────────────
 function fmt(n: number) { return `$${(parseFloat(String(n)) || 0).toFixed(2)}`; }
@@ -364,12 +365,28 @@ Deno.serve(async (req) => {
       google_review_link: shopUser.google_review_link || "",
     };
 
-    const { accessToken } = await base44.asServiceRole.connectors.getConnection("gmail");
-    const profileRes = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    const profile = await profileRes.json();
-    const fromEmail = profile.emailAddress;
+    // ── Sender: the shop's own Gmail when connected, otherwise the central one ──
+    // getShopGmailAccess returns null for shops that never connected (central fallback below,
+    // unchanged) and throws if a connected shop's Google grant stopped working, rather than
+    // silently sending from the central address.
+    const shopAccess = await getShopGmailAccess(
+      base44.asServiceRole.entities,
+      String(shopUser.email || "").toLowerCase()
+    );
+    let accessToken: string;
+    let fromEmail: string;
+    if (shopAccess) {
+      accessToken = shopAccess.accessToken;
+      fromEmail = shopAccess.fromEmail;
+    } else {
+      const connection = await base44.asServiceRole.connectors.getConnection("gmail");
+      accessToken = connection.accessToken;
+      const profileRes = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const profile = await profileRes.json();
+      fromEmail = profile.emailAddress;
+    }
 
     const { subject, html } = buildHTMLEmail(type, record, customer_name || "Valued Customer", shopInfo);
     const raw = buildRawHtmlEmail(to, `${shopInfo.business_name || "LBC Auto"} <${fromEmail}>`, subject, html);
