@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Car, Bluetooth, WifiOff, X, ChevronRight, Loader2, RotateCcw } from "lucide-react";
+import { formatAdapterVoltage } from "@/lib/obd/validateLiveData";
 
 // Connection banner for the AI Scanner. The CONNECT button must always show
 // what is happening: connecting, connected, or failed with the reason. A
@@ -92,7 +93,7 @@ export default function VehicleConnectionBanner({
               )}
             </div>
             <p className="text-[11px] text-gray-500 mt-0.5">
-              Protocol: {protocol || "Not detected"} · {voltage ? `${voltage.toFixed(1)} V` : "—"}
+              Protocol: {protocol || "Not detected"} · {formatAdapterVoltage(voltage) ?? "—"}
             </p>
           </div>
           {connected ? (
