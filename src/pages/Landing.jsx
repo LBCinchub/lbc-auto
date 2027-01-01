@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { useNavigate } from "react-router-dom";
 import LandingNav from "@/components/landing/LandingNav";
+import SpaceBackground from "@/components/landing/SpaceBackground";
 import HeroSection from "@/components/landing/HeroSection";
 import ProductTour from "@/components/landing/ProductTour";
 import WorkflowSection from "@/components/landing/WorkflowSection";
@@ -20,5 +21,5 @@ export default function Landing() {
   // Returning shops with a valid saved session go straight in; only signed-out visitors see the login page.
   const signIn=async()=>{if(base44.auth.hasToken()&&await base44.auth.isAuthenticated()){navigate("/Dashboard");return;}navigate("/SignIn?from_url=%2FDashboard");};
   const startTour=()=>{setTourActive(true);requestAnimationFrame(()=>document.getElementById("tour")?.scrollIntoView({behavior:"smooth"}));};
-  return <div className="lbc-landing"><TopTechBanner/><LandingNav open={navOpen} setOpen={setNavOpen} onSignIn={signIn}/><main><HeroSection onTour={startTour} onSignIn={signIn}/><PoweredByStrip/><ProductTour active={tourActive} setActive={setTourActive}/><WorkflowSection/><CapabilityMap/><RolesSection/><ProofSection/><PricingSection onStart={signIn}/><TrustSection/></main><LandingFooter onSignIn={signIn}/></div>;
+  return <div className="lbc-landing"><SpaceBackground/><TopTechBanner/><LandingNav open={navOpen} setOpen={setNavOpen} onSignIn={signIn}/><main><HeroSection onTour={startTour} onSignIn={signIn}/><PoweredByStrip/><ProductTour active={tourActive} setActive={setTourActive}/><WorkflowSection/><CapabilityMap/><RolesSection/><ProofSection/><PricingSection onStart={signIn}/><TrustSection/></main><LandingFooter onSignIn={signIn}/></div>;
 }
