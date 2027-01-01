@@ -6,7 +6,7 @@ import LbcAutoLogo from "@/components/brand/LbcAutoLogo";
 export default function AiChatHeader({ shop, onMinimize, onNewChat }) {
   return (
     <div className="lbc-ai-header">
-      <LbcAutoLogo size="sm" blend />
+      <LbcAutoLogo size="sm" />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ color: "#fff", fontSize: 16, fontWeight: 700, lineHeight: 1.25 }}>LBC Auto AI</div>
         <div style={{ color: "#fed7aa", fontSize: 12.5, lineHeight: 1.35, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
