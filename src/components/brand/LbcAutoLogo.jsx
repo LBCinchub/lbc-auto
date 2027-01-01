@@ -13,7 +13,10 @@ import React from "react";
 // any surface, dark or light — no black tile and no blend mode anywhere.
 export const LBC_AUTO_LOGO_SRC = "/brand/lbc-auto-logo-v1-transparent.png";
 
-const SIZES = { xxs: 20, xs: 28, sm: 36, md: 48, lg: 72, xl: 96 };
+// navc/nav/xxl added Dec 31, 2026 to match lbc.network's LbcLogo scale:
+// sidebar header 56px (its scrolled-nav size), landing nav 64px, landing
+// footer 112px — the mark big and readable on every public surface.
+const SIZES = { xxs: 20, xs: 28, sm: 36, md: 48, navc: 56, nav: 64, lg: 72, xl: 96, xxl: 112 };
 
 export default function LbcAutoLogo({ size = "sm", className = "", style }) {
   const px = SIZES[size] || SIZES.sm;
