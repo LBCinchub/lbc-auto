@@ -201,10 +201,24 @@ export function Starfield({ className = '', variant = 'calm', seed = 11 }) {
       focusable="false"
     >
       <HaloDefs idPrefix={idPrefix} />
-      <StarCircles stars={layers.far} idPrefix={idPrefix} />
-      {layers.band && <StarCircles stars={layers.band} idPrefix={idPrefix} />}
-      <StarCircles stars={layers.mid} idPrefix={idPrefix} />
-      {layers.near && <StarCircles stars={layers.near} idPrefix={idPrefix} halos />}
+      {/* swinging stars: the far layer sways, the nearer layers drift —
+          canonical keyframes in Landing.css, still under reduced-motion */}
+      <g className="star-layer-sway">
+        <StarCircles stars={layers.far} idPrefix={idPrefix} />
+      </g>
+      {layers.band && (
+        <g className="star-layer-drift">
+          <StarCircles stars={layers.band} idPrefix={idPrefix} />
+        </g>
+      )}
+      <g className="star-layer-drift">
+        <StarCircles stars={layers.mid} idPrefix={idPrefix} />
+      </g>
+      {layers.near && (
+        <g className="star-layer-drift">
+          <StarCircles stars={layers.near} idPrefix={idPrefix} halos />
+        </g>
+      )}
     </svg>
   );
 }

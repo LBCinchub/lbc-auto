@@ -70,3 +70,12 @@ html:has(.lbc-landing){color-scheme:dark;scrollbar-color:#2a3c51 #050a11}
    the landing's reduced-motion guard above also collapses it). */
 @keyframes star-twinkle{0%,100%{opacity:1}50%{opacity:.15}}
 @media (prefers-reduced-motion:no-preference){.star-twinkle{animation-name:star-twinkle;animation-timing-function:ease-in-out;animation-iteration-count:infinite}}
+/* Swinging stars — the starfield gently swings: the far layer sways ±6px
+   on an 11s ease-in-out alternate cycle, the nearer layers drift on a
+   slower 17s cycle. Very slow and subtle, on top of the twinkle above.
+   These keyframes/timings are the canonical copy shared across
+   lbc.network, lbc-hub-app, lbc-auto (landing) and lbc-protocol — copy
+   them exactly, never re-pick. Fully still under prefers-reduced-motion. */
+@keyframes star-sway{from{transform:translate3d(-6px,0,0)}to{transform:translate3d(6px,2px,0)}}
+@keyframes star-drift{from{transform:translate3d(5px,-3px,0)}to{transform:translate3d(-5px,3px,0)}}
+@media (prefers-reduced-motion:no-preference){.star-layer-sway{animation:star-sway 11s ease-in-out infinite alternate}.star-layer-drift{animation:star-drift 17s ease-in-out infinite alternate}}

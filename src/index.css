@@ -364,3 +364,30 @@ textarea {
     color: transparent;
   }
 }
+
+/* ── LbcAutoLogo breathing glow ─────────────────────────────────────────
+   A slow, calm ~4s ease-in-out cycle: brightness swells and settles and a
+   soft halo in the logo's own warm orange #F08A1D / #F5A83D swells with
+   it — breathing light, in and out, never flashing. Same pattern as the
+   canonical Hub/Network passes, tuned to this logo's own colour. Applied
+   by LbcAutoLogo's `breathe` prop to the landing nav/footer and the
+   expanded sidebar header only. Fully disabled under
+   prefers-reduced-motion. */
+@keyframes lbc-auto-logo-breathe {
+  0%,
+  100% {
+    filter: brightness(1)
+      drop-shadow(0 0 6px rgba(240, 138, 29, 0.35))
+      drop-shadow(0 0 14px rgba(245, 168, 61, 0.18));
+  }
+  50% {
+    filter: brightness(1.14)
+      drop-shadow(0 0 14px rgba(240, 138, 29, 0.6))
+      drop-shadow(0 0 28px rgba(245, 168, 61, 0.32));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lbc-auto-logo-breathe {
+    animation: lbc-auto-logo-breathe 4s ease-in-out infinite;
+  }
+}
