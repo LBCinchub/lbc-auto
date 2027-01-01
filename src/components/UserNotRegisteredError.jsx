@@ -1,9 +1,13 @@
 import React from 'react';
+import LbcAutoLogo from '@/components/brand/LbcAutoLogo';
 
 const UserNotRegisteredError = () => {
   return (
     <div style={{ minHeight:"100vh", background:"#020617", display:"flex", alignItems:"center", justifyContent:"center", padding:24 }}>
       <div style={{ maxWidth:400, width:"100%", background:"#0f172a", border:"1px solid #1e293b", borderRadius:20, padding:32, textAlign:"center" }}>
+        <div style={{ display:"flex", justifyContent:"center", marginBottom:16 }}>
+          <LbcAutoLogo size="lg" />
+        </div>
         <div style={{ width:64, height:64, borderRadius:"50%", background:"rgba(255,100,100,0.1)", border:"2px solid rgba(255,100,100,0.3)", display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 20px", fontSize:28 }}>
           🔒
         </div>
