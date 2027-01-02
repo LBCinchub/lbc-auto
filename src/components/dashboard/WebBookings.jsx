@@ -80,7 +80,7 @@ export default function WebBookings({ appointments = [], user = null }) {
 
         {/* CTA */}
         <a
-          href="mailto:tarek-samara@lbc-hub.com?subject=Website Request — LBC Auto&body=Hi, I'd like to get my shop website set up on lbc-hub.com"
+          href="mailto:Tarek@lbc.network?subject=Website Request — LBC Auto&body=Hi, I'd like to get my shop website set up on lbc-hub.com"
           className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 transition-colors text-white text-sm font-semibold"
         >
           <ExternalLink className="w-4 h-4" />

@@ -68,7 +68,7 @@ const SECTIONS = [
   [15, "Contact Us", [
     "Questions about these Terms:",
     { card: [
-      { label: "Email", value: "tarek-samara@lbc-hub.com", href: "mailto:tarek-samara@lbc-hub.com" },
+      { label: "Email", value: "Tarek@lbc.network", href: "mailto:Tarek@lbc.network" },
       { label: "Phone", value: "613-314-1994" },
       { label: "Address", value: "LBC Network Inc., Ottawa, Ontario, Canada" },
     ]},

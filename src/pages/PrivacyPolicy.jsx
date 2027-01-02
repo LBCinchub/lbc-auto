@@ -106,7 +106,7 @@ const SECTIONS = [
       { label: "Privacy Officer", value: "Mokhtar Tarek Samara" },
       { label: "Company", value: "LBC Network Inc." },
       { label: "Location", value: "Ottawa, Ontario, Canada" },
-      { label: "Email", value: "tarek-samara@lbc-hub.com", href: "mailto:tarek-samara@lbc-hub.com" },
+      { label: "Email", value: "Tarek@lbc.network", href: "mailto:Tarek@lbc.network" },
       { label: "Phone", value: "613-314-1994" },
     ]},
     "We also serve customers in the National Capital Region, including Gatineau, Québec, and comply with Québec's Act 25 privacy requirements.",
@@ -133,7 +133,7 @@ const SECTIONS = [
   [16, "Contact Us", [
     "For questions about this Privacy Policy or our privacy practices:",
     { card: [
-      { label: "Email", value: "tarek-samara@lbc-hub.com", href: "mailto:tarek-samara@lbc-hub.com" },
+      { label: "Email", value: "Tarek@lbc.network", href: "mailto:Tarek@lbc.network" },
       { label: "Phone", value: "613-314-1994" },
       { label: "Address", value: "LBC Network Inc., Ottawa, Ontario, Canada" },
     ]},

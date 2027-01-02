@@ -6,7 +6,7 @@ const GUIDE_ITEMS = [
   { n: "2️⃣", title: "CASH OUT AN ESTIMATE", desc: "Open any estimate → click Cash Out. All line items carry over automatically ✓" },
   { n: "3️⃣", title: "SCAN A VEHICLE", desc: "Go to LBC AUTO AI SCANNER (Pro). Connect Vgate BLE → Full Scan → AI Diagnosis" },
   { n: "4️⃣", title: "YOUR AI BOOKING LINK", desc: "Share this with customers. They chat, AI books them, you get notified" },
-  { n: "5️⃣", title: "NEED HELP?", desc: "📞 LBC Support: 613-314-1994  📧 tarek-samara@lbc-hub.com" },
+  { n: "5️⃣", title: "NEED HELP?", desc: "📞 LBC Support: 613-314-1994  📧 Tarek@lbc.network" },
 ];
 
 function buildPrintHTML(shopSlug) {
@@ -30,7 +30,7 @@ h1{text-align:center;font-size:20px;margin:0 0 4px;}
 <div class="step"><div class="step-title">④ LBC AUTO AI SCANNER (Pro)</div><div class="step-body">Dashboard → LBC AUTO AI SCANNER<br>• Connect Vgate iCar Pro 2S via Bluetooth<br>• SCAN MODE: Full system scan + AI diagnosis<br>• LIVE DATA: 16 sensors streaming live<br>• TECH MODE: Type "o2 reading", "caliper test", etc.</div></div>
 <div class="step"><div class="step-title">⑤ CUSTOMER AI CHAT</div><div class="step-body">Your customers visit: lbchub.ink/${shopSlug}<br>They chat with your AI → AI quotes prices → AI books appointments<br>You see all chats in Dashboard → Chat Inbox</div></div>
 <div class="step"><div class="step-title">⑥ VEHICLE PHOTOS</div><div class="step-body">AI Chat or Scanner → take/upload photo<br>AI analyzes it → Save to Customer Profile<br>Customer Profile → Print Report → full history with photos</div></div>
-<hr><div class="support"><strong>📞 613-314-1994</strong>&nbsp;&nbsp;&nbsp;<strong>📧 tarek-samara@lbc-hub.com</strong><br><strong>🌐 lbchub.tech</strong>&nbsp;&nbsp;&nbsp;Powered by LBC AUTO</div><hr>
+<hr><div class="support"><strong>📞 613-314-1994</strong>&nbsp;&nbsp;&nbsp;<strong>📧 Tarek@lbc.network</strong><br><strong>🌐 lbchub.tech</strong>&nbsp;&nbsp;&nbsp;Powered by LBC AUTO</div><hr>
 </body></html>`;
 }
 
